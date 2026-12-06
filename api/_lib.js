@@ -50,26 +50,41 @@ export async function callClaude({ system, prompt, tools, max_tokens = 8000 }) {
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
 export async function callLLM({ system, prompt, max_tokens = 8000 }) {
   if (process.env.GEMINI_API_KEY) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`;
-    const r = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.2, maxOutputTokens: Math.max(max_tokens, 8192), responseMimeType: 'application/json' }
-      })
-    });
-    if (!r.ok) {
-      const t = await r.text();
-      const err = new Error(r.status === 429 ? 'Gemini free-tier limit reached. Wait a minute (or until tomorrow for the daily quota) and try again.' : `Gemini API ${r.status}: ${t.slice(0, 400)}`);
-      err.status = r.status === 429 ? 429 : 502; throw err;
+    // Try the main model, then lighter fallbacks; retry each on overload (503/500) with backoff.
+    const models = [...new Set([GEMINI_MODEL, ...(process.env.GEMINI_FALLBACKS || 'gemini-flash-lite-latest').split(',').map(x => x.trim()).filter(Boolean)])];
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    let lastErr = null;
+    for (const model of models) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+        let r;
+        try {
+          r = await fetch(url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: system }] },
+              contents: [{ role: 'user', parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.2, maxOutputTokens: Math.max(max_tokens, 8192), responseMimeType: 'application/json' }
+            })
+          });
+        } catch (e) { lastErr = e; await sleep(2000 * (attempt + 1)); continue; }
+        if (r.ok) {
+          const j = await r.json();
+          const parts = j.candidates?.[0]?.content?.parts || [];
+          const text = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
+          if (text) return text;
+          lastErr = new Error('Gemini returned no text' + (j.candidates?.[0]?.finishReason ? ' (' + j.candidates[0].finishReason + ')' : '') + '.');
+          break; // try next model
+        }
+        const t = await r.text();
+        if (r.status === 503 || r.status === 500 || r.status === 502) { lastErr = Object.assign(new Error('Gemini is overloaded right now (' + r.status + '). Please try again in a minute.'), { status: 503 }); await sleep(2500 * (attempt + 1)); continue; }
+        if (r.status === 429) { lastErr = Object.assign(new Error('Gemini free-tier limit reached. Wait a minute (or until the daily reset) and try again.'), { status: 429 }); break; } // next model has its own quota
+        if (r.status === 404 || r.status === 400 && /model/i.test(t)) { lastErr = Object.assign(new Error(`Gemini model "${model}" not available: ${t.slice(0, 200)}`), { status: 502 }); break; }
+        throw Object.assign(new Error(`Gemini API ${r.status}: ${t.slice(0, 400)}`), { status: 502 });
+      }
     }
-    const j = await r.json();
-    const parts = j.candidates?.[0]?.content?.parts || [];
-    const text = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
-    if (!text) throw new Error('Gemini returned no text' + (j.candidates?.[0]?.finishReason ? ' (' + j.candidates[0].finishReason + ')' : '') + '.');
-    return text;
+    throw lastErr || new Error('Gemini request failed.');
   }
   const r = await callClaude({ system, prompt, max_tokens });
   return textOf(r.content);
