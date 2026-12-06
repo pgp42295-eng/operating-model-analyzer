@@ -16,7 +16,7 @@ Three prescribed frameworks form the engine:
 - **C · Thompson's Interdependence** TI1–TI6 (units, pair type, required vs. observed coordination with gap = TI3 − TI4, grouping alignment, failure signals).
 
 Pipeline:
-1. The browser reads uploaded PDFs/Word/text (with page markers) and links (fetched by `/api/fetch-url`).
+1. The browser reads uploaded PDFs/Word/text (with page markers) and links (fetched by `/api/fetch-url`). Up to about 240,000 characters are sent in total; when documents are longer, the pages with the most organization-design content (committees, reporting lines, delegation, segments, risks, coordination, sites, strategy) are kept, with their original page numbers.
 2. `/api/extract` asks the model for verbatim, page-referenced evidence per indicator. The server rejects evidence that does not cite a supplied source, downgrades non-verbatim quotes to inference, finds the page automatically and builds the **Evidence Register** (E1, E2 …).
 3. `engine.js` (plain code, no AI) applies rules **R0–R8** (Appendix C), computes confidence and classifies every finding as Fit, Misfit, Gap, Tension or Evidence needed (Confirmed / Tentative / possible gap).
 4. `/api/recommend` writes at least two design alternatives per major finding; problem, evidence, framework and rule come from the diagnosis.

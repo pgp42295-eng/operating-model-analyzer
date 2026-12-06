@@ -244,6 +244,22 @@ function ctxNow(){const g=id=>$('#'+id).value.trim();return{org:g('org'),ind:g('
 function setStep(i){[...$('#steps').children].forEach((li,j)=>{li.className=j<i?'done':j===i?'on':''})}
 const say=t=>{$('#stat').textContent=t};
 const typeLabel=t=>(O.SOURCE_TYPES.find(x=>x[0]===t)||[,'Other'])[1];
+/* ---------- long documents: keep the pages most relevant to the three frameworks ---------- */
+const BUDGET=240000;
+const RELEVANT=/management committee|executive committee|board of directors|committee|reports? (directly )?to|reporting line|reporting structure|layers?|span of control|delegat|approv|authority|decision[- ]making|centrali|decentrali|autonom|empower|polic(y|ies)|procedure|standard operating|\bsop|certif|iso \d|manual|code of conduct|compliance|segment|division|business unit|category|cluster|region|geograph|matrix|function|shared service|global business services|\bgbs\b|organi[sz]ation(al)? (structure|design|model)|operating model|restructur|reorgani|cross-functional|integrat|coordinat|council|forum|task force|liaison|steering|plants?\b|factor(y|ies)|sites?\b|countries|employees|workforce|risk|competition|competitor|regulat|volatil|uncertain|disrupt|technolog|consumer|customer|supply chain|distribut|outsourc|partner|joint venture|subsidiar|strategy|strategic|responsive|local|agil|innovation|digital/gi;
+function allocate(lens,budget){const out=lens.map(()=>0);let left=budget;const idx=lens.map((l,i)=>i).sort((a,b)=>lens[a]-lens[b]);idx.forEach((i,k)=>{const share=Math.floor(left/(idx.length-k));out[i]=Math.min(lens[i],share);left-=out[i]});return out}
+function selectPages(text,limit){
+ if(text.length<=limit)return{text,cut:false};
+ let parts=text.split(/(?=\[page \d+\])/i);
+ if(parts.length<3){parts=[];for(let i=0;i<text.length;i+=3000)parts.push(text.slice(i,i+3000))}
+ const scored=parts.map((t,i)=>{const hits=(t.match(RELEVANT)||[]).length;return{i,t,score:hits/Math.sqrt(Math.max(400,t.length))}});
+ const chosen=[];let used=0;
+ for(const p of [...scored].sort((a,b)=>b.score-a.score)){if(p.score<=0)break;if(used+p.t.length>limit){if(p.t.length>4000)continue;else break}chosen.push(p);used+=p.t.length}
+ if(!chosen.length)return{text:text.slice(0,limit),cut:true,kept:0,total:parts.length};
+ chosen.sort((a,b)=>a.i-b.i);
+ return{text:chosen.map(p=>p.t).join('\n'),cut:true,kept:chosen.length,total:parts.length};
+}
+
 async function run(){
  const c=ctxNow();
  if(!c.org||!c.ind){$('#stat').innerHTML='<span class="err">Enter the organization name and industry.</span>';(c.org?$('#ind'):$('#org')).focus();return}
@@ -252,12 +268,12 @@ async function run(){
  if(!ok.length){$('#stat').innerHTML='<span class="err">Add at least one document or link. The diagnostic uses only the evidence you provide.</span>';return}
  const btn=$('#run');btn.disabled=true;$('#steps').hidden=false;setStep(0);const t0=Date.now();const tick=setInterval(()=>{$('#clock').textContent=Math.round((Date.now()-t0)/1000)+'s'},1000);
  try{
-  const per=Math.floor(110000/ok.length);let cut=false;
-  const payload=ok.map(s=>{let t=s.text;if(t.length>per){t=t.slice(0,per);cut=true}return{id:s.id,name:s.name,type:s.type,typeLabel:typeLabel(s.type),kind:s.kind,text:t}});
+  const shares=allocate(ok.map(s=>s.text.length),BUDGET);let cut=false;const picked={};
+  const payload=ok.map((s,i)=>{const r=selectPages(s.text,shares[i]);if(r.cut){cut=true;picked[s.id]=r}return{id:s.id,name:s.name,type:s.type,typeLabel:typeLabel(s.type),kind:s.kind,text:r.text}});
   setStep(1);say(`Extracting evidence from ${ok.length} source${ok.length>1?'s':''}…`);
   const pack=await api('extract',{ctx:c,sources:payload});
   setStep(2);
-  last={c,pack,sources:ok.map(s=>({id:s.id,name:s.name,url:s.url||'',type:s.type,tier:s.tier,kind:s.kind})),recs:null,cut,when:new Date().toLocaleString()};
+  last={c,pack,sources:ok.map(s=>({id:s.id,name:s.name,url:s.url||'',type:s.type,tier:s.tier,kind:s.kind,picked:picked[s.id]?{kept:picked[s.id].kept,total:picked[s.id].total}:null})),recs:null,cut,when:new Date().toLocaleString()};
   last.dg=O.diagnose(pack,last.sources,c);render();
   setStep(3);say('Writing design alternatives for each major finding…');
   const major=last.dg.priorities.slice(0,8).map(f=>({id:f.id,rule:f.rule,type:f.type,status:f.status,confidence:f.confidence,options:f.options,title:f.title,statement:f.statement,framework:f.fw,scope:f.scope,evidence:f.ev.slice(0,4).map(id=>pack.register.find(e=>e.id===id)?.statement).filter(Boolean)}));
@@ -309,7 +325,7 @@ function render(){const L=last;if(!L)return;const{c,pack,dg}=L;const R=$('#res')
  h+=`<section class="band hero" id="s1"><div class="wrap"><h2>${esc(headline)}</h2><p style="max-width:80ch">${esc(pack.company_overview||'')}</p>
  <div class="kpis"><div class="kpi"><div class="v">${cnt('Misfit')}</div><div class="l">Misfits</div></div><div class="kpi"><div class="v">${cnt('Gap')}</div><div class="l">Gaps</div></div><div class="kpi"><div class="v">${cnt('Tension')}</div><div class="l">Tensions</div></div><div class="kpi"><div class="v">${cnt('Fit')}</div><div class="l">Fits</div></div><div class="kpi"><div class="v">${cnt('Evidence needed')}</div><div class="l">Rules not run (R0)</div></div><div class="kpi"><div class="v">${Math.round(dg.coverage*100)}%</div><div class="l">Indicators rated</div></div></div>
  ${ctxRows.length?`<div class="scroll" style="margin-top:18px"><table class="t"><tbody>${ctxRows.map(([k,v])=>`<tr><th style="width:12rem">${k}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>`:''}
- <p class="muted" style="font-size:14px">Evidence period: ${esc(pack.as_of||'not stated')} · ${L.sources.length} sources · ${pack.register.length} register entries · Run ${esc(L.when)}${L.cut?' · long documents were truncated':''}. Context modifiers: ${dg.compliance?'regulated / safety-critical sector':'not regulated'}${dg.service?', service firm':''}.</p>
+ <p class="muted" style="font-size:14px">Evidence period: ${esc(pack.as_of||'not stated')} · ${L.sources.length} sources · ${pack.register.length} register entries · Run ${esc(L.when)}${L.cut?' · long documents: most relevant pages selected ('+L.sources.filter(s=>s.picked).map(s=>s.id+' '+s.picked.kept+' of '+s.picked.total).join(', ')+')':''}. Context modifiers: ${dg.compliance?'regulated / safety-critical sector':'not regulated'}${dg.service?', service firm':''}.</p>
  ${pack.audit?`<div class="banner">Source check: ${pack.audit.kept} entries kept${pack.audit.rejected?`, <strong>${pack.audit.rejected} rejected</strong> for not citing a supplied source`:''}${pack.audit.paraphrased?`, ${pack.audit.paraphrased} not found verbatim (tagged Inference)`:''}${pack.audit.cleared.length?`. Ratings removed for lack of valid evidence: ${esc(pack.audit.cleared.join(', '))}`:''}.</div>`:''}</div></section>`;
  const byTier=[1,2,3,4].map(t=>[t,L.sources.filter(s=>(dg.tiers[s.id]||3)===t).length]);const byCls=Object.keys(CLS).map(k=>[CLS[k],pack.register.filter(e=>e.classification===k).length]);const mx=Math.max(1,...byCls.map(x=>x[1]));
  h+=`<section class="band sec" id="s2"><div class="wrap"><h2>2 · Evidence coverage and source quality</h2><p class="cap">Each tile is an indicator, coloured by confidence. High: two or more independent sources, at least one Tier 1 or 3. Medium: one credible source, or consistent company claims. Low: inference or Tier 4 only. Missing evidence is Insufficient evidence, never Low.</p>
