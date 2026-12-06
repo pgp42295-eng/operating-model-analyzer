@@ -48,8 +48,9 @@ export default async function handler(req, res) {
     let title = '', text = '';
     if (isPdf) {
       const pdf = await getDocumentProxy(buf);
-      const out = await extractText(pdf, { mergePages: true });
-      text = String(Array.isArray(out.text) ? out.text.join('\n') : out.text || '');
+      const out = await extractText(pdf, { mergePages: false });
+      const pages = Array.isArray(out.text) ? out.text : [String(out.text || '')];
+      text = pages.map((t, i) => `[page ${i + 1}] ${t}`).join('\n');
       title = decodeURIComponent(u.pathname.split('/').pop() || '') || 'PDF';
     } else if (type.includes('html') || type.includes('xml') || type === '') {
       ({ title, text } = htmlToText(new TextDecoder('utf-8').decode(buf)));

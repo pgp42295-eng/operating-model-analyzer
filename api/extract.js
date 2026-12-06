@@ -1,20 +1,18 @@
-import { guard, body, fail, callLLM, extractPrompt, parseJSON, textOf, validateExtraction } from './_lib.js';
+import { guard, body, fail, callLLM, packPrompt, buildPack, parseJSON } from './_lib.js';
 
-// POST { ctx, docs:[{name,text}], web:[{id,url,title,page_age,quotes}] } -> validated extraction JSON
+// POST { ctx, sources:[{id,name,type,typeLabel,kind,text}] } -> evidence pack (register, indicators, units, pairs, segments)
 export default async function handler(req, res) {
   if (!guard(req, res)) return;
   try {
-    const { ctx, docs = [], web = [] } = body(req);
-    if (!ctx?.org || !ctx?.ind) return res.status(400).json({ error: 'ctx.org and ctx.ind are required' });
-    const D = docs.filter(d => d && d.name && d.text).map(d => ({ name: String(d.name).slice(0, 120), text: String(d.text).slice(0, 120000) }));
-    const W = web.filter(w => w && w.id && Array.isArray(w.quotes) && w.quotes.length);
-    if (!D.length && !W.length) return res.status(400).json({ error: 'No sources to extract from.' });
+    const { ctx, sources = [] } = body(req);
+    if (!ctx?.org || !ctx?.ind) return res.status(400).json({ error: 'Organization name and industry are required.' });
+    const S = sources.filter(s => s && s.id && s.text).slice(0, 12).map(s => ({ id: String(s.id).toUpperCase(), name: String(s.name || s.id).slice(0, 140), type: String(s.type || ''), typeLabel: String(s.typeLabel || ''), kind: s.kind === 'web' ? 'web' : 'doc', text: String(s.text).slice(0, 120000) }));
+    if (!S.length) return res.status(400).json({ error: 'No sources to extract from.' });
     const text = await callLLM({
-      system: 'You extract organization-design evidence strictly from supplied sources. Never use background knowledge. Output JSON only.',
-      prompt: extractPrompt(ctx, D, W),
-      max_tokens: 10000
+      system: 'You extract organization-design evidence strictly from supplied sources, quoting verbatim with page numbers. Never use background knowledge. Output JSON only.',
+      prompt: packPrompt(ctx, S),
+      max_tokens: 24000
     });
-    const ext = validateExtraction(parseJSON(text), D, W);
-    res.status(200).json(ext);
+    res.status(200).json(buildPack(parseJSON(text), S));
   } catch (e) { fail(res, e); }
 }

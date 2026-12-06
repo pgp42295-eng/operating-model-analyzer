@@ -7,22 +7,23 @@ An organization-design diagnostic (DWO group project, Group 7, IIM Lucknow) buil
 2. **Technology**: Thompson interdependence (pooled / sequential / reciprocal) + Perrow technology grid
 3. **Environment–Strategy**: environmental uncertainty (simple/complex × stable/unstable) + Miles & Snow / Porter
 
-## How it works
+## How it works (Model 1)
 
-Documents only (current setting): the analysis uses only the documents you upload and the links you add (each link is fetched by `/api/fetch-url`, which reads web pages and PDFs). Web search is switched off in the interface; indicators the documents do not cover are shown as "insufficient evidence".
+Three prescribed frameworks form the engine:
 
-```
-Browser                                   Vercel functions (/api)            Free service
-read PDF / DOCX / TXT (pdf.js, mammoth)
-  └─ docs ───────────────────────────────▶ /api/extract ───────────────────▶ Gemini API (free tier)
-  ◀── validated evidence ─────────────────  reject evidence not tied to an uploaded document
-fixed scoring rules (in index.html, not AI)
-  └─ diagnosis ──────────────────────────▶ /api/recommend ─────────────────▶ Gemini
-```
+- **A · Structural Dimensions** SD1–SD7 (formalization, specialization, hierarchy, complexity, centralization, grouping, linkage); Mechanistic–Organic Index from SD1, SD2, SD3, SD5 when at least three are rated.
+- **B · Environmental Uncertainty** EU1–EU6 (complexity, dynamism, financial resources, overall uncertainty 2×2, observed responses, sub-environments per segment).
+- **C · Thompson's Interdependence** TI1–TI6 (units, pair type, required vs. observed coordination with gap = TI3 − TI4, grouping alignment, failure signals).
 
-**No background knowledge.** The model is told to use only the uploaded documents. The server enforces it: an evidence item that does not name an uploaded document is rejected; a quote not found verbatim in its document is downgraded to "AI inference"; a rating left without valid evidence is cleared to "insufficient evidence". The results page shows how many items were rejected.
+Pipeline:
+1. The browser reads uploaded PDFs/Word/text (with page markers) and links (fetched by `/api/fetch-url`).
+2. `/api/extract` asks the model for verbatim, page-referenced evidence per indicator. The server rejects evidence that does not cite a supplied source, downgrades non-verbatim quotes to inference, finds the page automatically and builds the **Evidence Register** (E1, E2 …).
+3. `engine.js` (plain code, no AI) applies rules **R0–R8**, computes confidence and classifies every finding as Fit, Misfit, Gap, Tension or Evidence Needed (Confirmed / Tentative / Possible).
+4. `/api/recommend` writes at least two design alternatives per major finding; problem, evidence, framework and rule come from the diagnosis.
 
-**Deterministic scoring.** Every classification, fit check, status and score is computed by fixed rules in `index.html` (`diagnose()`), listed on the page under *Method and scoring rules*. The same evidence always gives the same score, for any organization.
+**Confidence:** High = two independent sources incl. Tier 1 or Tier 3; Medium = one credible source; Low = inference or Tier 4 only; missing = Insufficient Evidence. Conflicts are retained and lower confidence one level.
+
+**Rules R0–R8 are provisional** until replaced with Appendix C of the mid-term report: edit the CONFIG section at the top of `engine.js` (thresholds, cell expectations, rule text). The validation tests in the same file and the page's *Validation mode* re-check the rules.
 
 ## Deploy for free (about 10 minutes, no credit card)
 
