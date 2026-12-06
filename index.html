@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operating Model Analyzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@600;800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a consultant's diagnostic, read by managers and examiners
+   IDEA an annual-report style fit report: one finding, one bold chart, evidence behind every line
+   PICTURE the fit spectrum: actual design vs. what technology, environment and strategy require, organic to mechanistic
+   COLOUR white / black, vermilion #ff4a1c as the one solid accent; night vermilion on #120d0b
+   TYPE Sofia Sans Condensed 800 for display, Instrument Sans for text
+   LAYOUT title across the top, two-column intake form; results: finding + figures, spectrum full width, one band per framework */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#120d0b);--ink:light-dark(#141211,#f3eeea);--mute:light-dark(#5d5955,#a99f98);--line:light-dark(#e4e1dc,#33292500);--rule:light-dark(#e4e1dc,#33292a);--panel:light-dark(#f6f5f2,#1b1411);--acc:#ff4a1c;--acc2:light-dark(#d93a10,#ff6a42);--pass:light-dark(#1d7a44,#52c488);--part:light-dark(#a86e00,#e8b440);--fail:light-dark(#c4161c,#ff6b5e);--na:light-dark(#8a8783,#7d746f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;letter-spacing:-.02em;margin:0;text-wrap:balance}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.muted{color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{border-bottom:6px solid var(--acc)}
+.top h1{font-size:clamp(36px,5.5vw,56px)}
+.top .lede{max-width:62ch;margin:10px 0 0;font-size:17px}
+.form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px;margin-top:28px}
+.panel{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:20px}
+.panel h3{font-size:24px;margin-bottom:12px}
+.f{display:grid;gap:6px;margin-bottom:14px}
+.f label{font-weight:600;font-size:15px}
+.f .hint{font-size:13px;color:var(--mute)}
+input[type=text],select,textarea{width:100%;min-height:44px;padding:10px 12px;font-size:16px;background:var(--bg);border:1px solid light-dark(#bdb8b1,#4a3f3a);border-radius:4px}
+textarea{min-height:150px;resize:vertical;line-height:1.45}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:15px;margin-bottom:14px}
+.check input{width:20px;height:20px;margin-top:2px;accent-color:var(--acc)}
+.drop{border:2px dashed light-dark(#bdb8b1,#4a3f3a);border-radius:6px;padding:18px;text-align:center;background:var(--bg)}
+.drop.over{border-color:var(--acc)}
+.drop label{display:inline-block;margin-top:6px}
+.files{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px}
+.files li{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:14px;background:var(--bg);border:1px solid var(--rule);border-radius:4px;padding:8px 10px}
+.files li span{overflow-wrap:anywhere}
+.x{border:0;background:none;font-size:20px;line-height:1;width:32px;height:32px;color:var(--mute)}
+.btn{min-height:44px;padding:10px 18px;border-radius:4px;border:1px solid var(--ink);background:var(--bg);font-weight:600}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-size:17px;padding:12px 26px}
+.btn.primary:disabled{opacity:.55;cursor:wait}
+.btn.small{min-height:36px;padding:6px 12px;font-size:14px}
+.samples{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;font-size:14px}
+.go{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:22px}
+.status{font-size:15px}
+.err{color:var(--fail);font-weight:600}
+.steps{list-style:none;padding:0;margin:14px 0 0;display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px}
+.steps li{color:var(--mute)}.steps li.on{color:var(--ink);font-weight:600}.steps li.done{color:var(--pass)}
+.steps li::before{content:"○ "}.steps li.on::before{content:"◐ "}.steps li.done::before{content:"● "}
+@media(max-width:820px){.form{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:460px){.row2{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header class="band top">
+ <div class="wrap">
+  <h1>Operating Model Analyzer</h1>
+  <p class="lede">How are work, authority and coordination organized, and where are the likely misfits? Enter an organization, add public evidence, and get a scored diagnosis on three organization-theory frameworks, with the evidence behind every rating.</p>
+
+  <form id="frm" class="form" novalidate>
+   <div class="panel">
+    <h3>Organization</h3>
+    <div class="f"><label for="org">Organization name *</label><input type="text" id="org" autocomplete="off" placeholder="e.g. Hindustan Unilever"></div>
+    <div class="f"><label for="ind">Industry *</label><input type="text" id="ind" list="inds" autocomplete="off" placeholder="e.g. FMCG"><datalist id="inds"><option>FMCG / consumer goods</option><option>IT services</option><option>Banking & financial services</option><option>Pharmaceuticals</option><option>Automotive</option><option>Telecom</option><option>Retail & e-commerce</option><option>Energy & utilities</option><option>Airlines</option><option>Conglomerate</option><option>Technology / software</option></datalist></div>
+    <div class="row2">
+     <div class="f"><label for="size">Employees</label><select id="size"><option value="">Not sure</option><option value="s">Under 1,000</option><option value="m">1,000 – 10,000</option><option value="l">Over 10,000</option></select></div>
+     <div class="f"><label for="hq">HQ country</label><input type="text" id="hq" autocomplete="off" placeholder="e.g. India"></div>
+    </div>
+    <label class="check"><input type="checkbox" id="reg"><span>Heavily regulated industry (banking, pharma, aviation, utilities…). Raises the formalization the design is expected to have.</span></label>
+    <div class="f"><label for="focus">What do you want to investigate? (optional)</label><input type="text" id="focus" autocomplete="off" placeholder="e.g. Central GBS vs. local business-unit autonomy"></div>
+   </div>
+
+   <div class="panel">
+    <h3>Evidence</h3>
+    <div class="drop" id="drop">
+     <div><strong>Upload documents</strong>: PDF, Word (.docx) or text</div>
+     <div class="hint muted" style="font-size:13px">Annual reports, investor decks, press releases, job postings, news. Project rule: public / secondary sources only.</div>
+     <label class="btn small" for="file">Choose files</label>
+     <input type="file" id="file" multiple accept=".pdf,.docx,.txt,.md,.csv" hidden>
+    </div>
+    <ul class="files" id="files"></ul>
+    <div class="f" style="margin-top:14px"><label for="paste">Or paste public text excerpts</label><textarea id="paste" placeholder="Paste extracts from annual reports, news articles or earnings calls. Put a line like 'Source: …' above each one so it can be cited."></textarea>
+     <div class="hint">If your documents leave indicators uncovered, or you upload nothing, the analyzer searches the web for public sources (annual reports, filings, news) and cites every page it uses. It never fills gaps from the AI's own memory.</div></div>
+    <div class="samples"><span class="muted">Try:</span><button type="button" class="btn small" id="sHul">HUL sample (course evidence)</button><button type="button" class="btn small" id="sTata">Stress test: Tata Sons, contradictory</button></div>
+   </div>
+  </form>
+
+  <div class="go">
+   <button type="button" class="btn primary" id="run">Analyze organization</button>
+   <span class="status" id="stat" aria-live="polite"></span><span class="muted" id="clock" style="font-size:14px"></span>
+  </div>
+  <div id="codeBox" class="f" hidden style="max-width:22rem;margin-top:14px"><label for="code">Access code</label><input type="text" id="code" autocomplete="off"></div>
+  <ol class="steps" id="steps" hidden><li>Reading documents</li><li>Extracting from documents</li><li>Searching public sources</li><li>Extracting evidence</li><li>Scoring frameworks</li><li>Writing recommendations</li></ol>
+ </div>
+</header>
+
+<style>
+.fws{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.fws h3{font-size:22px;margin-bottom:6px}
+.fws .tag{font-size:13px;color:var(--acc2);font-weight:600}
+.fws p{margin:6px 0 0;font-size:15px}
+@media(max-width:820px){.fws{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="about">
+ <div class="wrap fws">
+  <div><div class="tag">Structure</div><h3>Structural dimensions + mechanistic vs. organic</h3><p>Rates centralization, formalization, specialization and hierarchy, places the design on the organic–mechanistic scale and checks the structural form (functional, divisional, matrix…) against the environment.</p></div>
+  <div><div class="tag">Technology</div><h3>Thompson interdependence + Perrow</h3><p>Classifies how units depend on each other (pooled, sequential, reciprocal) and whether coordination is strong enough, then places core work in Perrow's routine / craft / engineering / non-routine grid.</p></div>
+  <div><div class="tag">Environment–Strategy</div><h3>Environmental uncertainty + Miles &amp; Snow / Porter</h3><p>Places the environment on the simple–complex × stable–unstable grid and classifies the strategy, then derives how organic or mechanistic the design should be.</p></div>
+ </div>
+</section>
+
+<style>
+#res[hidden]{display:none}
+.hero{background:var(--panel);border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.hero h2{font-size:clamp(30px,4.2vw,46px);max-width:24ch}
+.hero .sum{max-width:75ch;margin:12px 0 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:12px;margin-top:22px}
+.kpi{background:var(--bg);border:1px solid var(--rule);border-radius:6px;padding:14px 16px}
+.kpi .v{font-family:"Sofia Sans Condensed",sans-serif;font-weight:800;font-size:clamp(30px,4vw,42px);line-height:1;white-space:nowrap}
+.kpi .l{font-size:13px;color:var(--mute);margin-top:6px}
+.banner{margin-top:16px;padding:12px 14px;border-left:5px solid var(--na);background:var(--bg);font-size:15px}
+.banner.warn{border-color:var(--part)}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:700;letter-spacing:.02em;color:#fff;white-space:nowrap;vertical-align:middle}
+.PASS{background:var(--pass)}.PARTIAL{background:var(--part)}.FAIL{background:var(--fail)}.INSUFFICIENT{background:var(--na)}
+.conf{display:inline-block;font-size:12px;padding:1px 8px;border:1px solid var(--rule);border-radius:99px;color:var(--mute);white-space:nowrap}
+</style>
+<style>
+.spec h2{font-size:clamp(26px,3vw,34px)}
+.spec .cap{margin:6px 0 18px;max-width:80ch}
+.sp{display:grid;gap:4px}
+.sr{display:grid;grid-template-columns:minmax(0,15rem) minmax(0,1fr);gap:14px;align-items:center;min-height:46px;border-bottom:1px solid var(--rule)}
+.sr .lab{font-size:14px;line-height:1.3}
+.sr .lab b{display:block;font-size:15px}
+.trk{position:relative;height:30px}
+.trk::before{content:"";position:absolute;left:0;right:0;top:50%;height:2px;background:var(--rule)}
+.gapbar{position:absolute;top:calc(50% - 4px);height:8px;border-radius:4px;opacity:.85}
+.dot{position:absolute;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:var(--bg);border:4px solid var(--ink)}
+.dot.act{width:26px;height:26px;margin:-13px 0 0 -13px;background:var(--acc);border-color:var(--acc)}
+.mline{position:absolute;top:-8px;bottom:-8px;width:2px;margin-left:-1px;background:var(--acc);opacity:.5}
+.none{position:absolute;left:0;top:4px;font-size:13px;color:var(--mute)}
+.axis{display:grid;grid-template-columns:minmax(0,15rem) minmax(0,1fr);gap:14px;font-size:13px;color:var(--mute);margin-top:6px}
+.axis div:last-child{display:flex;justify-content:space-between}
+@media(max-width:600px){.sr,.axis{grid-template-columns:minmax(0,1fr);gap:2px}.axis div:first-child{display:none}.sr{padding-block:8px}}
+</style>
+<style>
+.fw{border-top:1px solid var(--rule)}
+.fwh{display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px;align-items:flex-end;margin-bottom:18px}
+.fwh h2{font-size:clamp(26px,3.2vw,36px)}
+.fwh .tag{font-size:14px;color:var(--acc2);font-weight:600;margin-bottom:4px}
+.score{text-align:right}
+.score .v{font-family:"Sofia Sans Condensed",sans-serif;font-weight:800;font-size:44px;line-height:1;white-space:nowrap}
+.score .v small{font-size:20px;color:var(--mute)}
+.fwb{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:28px}
+.fwb h3{font-size:20px;margin:0 0 10px}
+.cls{font-size:15px;margin:0 0 14px;padding:10px 12px;background:var(--panel);border-radius:4px}
+.ind{border-bottom:1px solid var(--rule)}
+.ind>summary{list-style:none;display:grid;grid-template-columns:minmax(0,9.5rem) minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 0;cursor:pointer}
+.ind>summary::-webkit-details-marker{display:none}
+.ind .nm{font-weight:600;font-size:15px}
+.seg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+.seg i{height:12px;background:var(--rule);border-radius:2px}
+.seg i.f{background:var(--ink)}
+.cv{font-size:14px;font-weight:600}
+.val{font-weight:600;text-transform:capitalize}
+.ev{padding:4px 0 12px;font-size:14px}
+.ev p{margin:6px 0}
+.ev ul{margin:6px 0;padding-left:18px}
+.ev li{margin-bottom:6px}
+.cat{font-size:11px;font-weight:700;padding:1px 6px;border-radius:3px;background:var(--panel);border:1px solid var(--rule);white-space:nowrap}
+.chk{border:1px solid var(--rule);border-radius:6px;padding:14px 16px;margin-bottom:12px}
+.chk .t{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.chk .t b{font-size:16px}
+.chk p{margin:8px 0 0;font-size:15px}
+.chk details{margin-top:10px}
+.chk summary{cursor:pointer;font-weight:600;color:var(--acc2);font-size:14px}
+.why{font-size:14px;padding:8px 0 0}
+.why table{border-collapse:collapse;width:100%;margin-top:6px}
+.why td,.why th{border-bottom:1px solid var(--rule);padding:5px 6px;text-align:left;vertical-align:top}
+.recs{margin-top:26px}
+.recs h3{font-size:22px;margin-bottom:12px}
+.rg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:14px}
+.rc{background:var(--panel);border-radius:6px;padding:16px;font-size:15px}
+.rc b{display:block;font-size:16px;margin-bottom:6px}
+.rc dl{margin:8px 0 0;display:grid;gap:6px}
+.rc dt{font-size:12px;font-weight:700;color:var(--mute)}
+.rc dd{margin:0}
+@media(max-width:860px){.fwb{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:460px){.ind>summary{grid-template-columns:minmax(0,1fr) auto}.ind .seg{grid-column:1/-1;grid-row:2}}
+</style>
+<style>
+.opts h2,.lims h2,.meth h2{font-size:clamp(26px,3.2vw,36px);margin-bottom:14px}
+.og{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:16px}
+.oc{border-top:5px solid var(--ink);padding-top:12px;font-size:15px}
+.oc h3{font-size:22px;margin-bottom:6px}
+.oc dl{margin:8px 0 0;display:grid;gap:6px}.oc dt{font-size:12px;font-weight:700;color:var(--mute)}.oc dd{margin:0}
+.lg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:24px;font-size:15px}
+.lg h3{font-size:20px;margin-bottom:8px}
+.lg ul{margin:0;padding-left:18px}.lg li{margin-bottom:6px}
+.meth{background:var(--panel)}
+.meth details{border-bottom:1px solid var(--rule);padding:10px 0}
+.meth summary{cursor:pointer;font-weight:600}
+.meth table{border-collapse:collapse;font-size:14px;margin-top:8px;min-width:520px}
+.meth td,.meth th{border-bottom:1px solid var(--rule);padding:6px 8px;text-align:left;vertical-align:top}
+.scroll{overflow-x:auto}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+footer{font-size:13px;color:var(--mute)}
+</style>
+<main id="res" hidden></main>
+
+<footer class="band"><div class="wrap">Operating Model Analyzer: pilot built for the DWO group project (Group 7, IIM Lucknow). These are transparent diagnostic indices for consulting discussion, not validated measurements. Frameworks follow Daft &amp; Uppal, <i>Organization Theory and Design</i>.</div></footer>
+
+<script>
+{
+/*ENGINE-START*/
+const ITEMS={
+ centralization:{l:'Centralization',t:'r',d:'Where key decisions sit. 1 = delegated to units; 5 = held at the top / HQ.'},
+ formalization:{l:'Formalization',t:'r',d:'Written rules, SOPs and standard processes. 1 = few; 5 = extensive.'},
+ specialization:{l:'Specialization',t:'r',d:'Division of labour. 1 = broad, overlapping roles; 5 = narrow, specialized roles.'},
+ hierarchy:{l:'Hierarchy',t:'r',d:'Levels and approval layers. 1 = flat; 5 = tall, many layers.'},
+ structural_form:{l:'Structural form',t:'c',d:'Functional, divisional, geographic, matrix, horizontal, network or hybrid.'},
+ interdependence:{l:'Interdependence',t:'c',d:'Thompson: pooled (independent units share resources), sequential (output of one is input to the next), reciprocal (back-and-forth exchange).'},
+ coordination:{l:'Horizontal coordination',t:'r',d:'Daft ladder: 1 information systems/rules, 2 liaison roles, 3 task forces, 4 full-time integrators, 5 permanent cross-functional teams.'},
+ variety:{l:'Task variety',t:'r',d:'Perrow: frequency of exceptions in core work. 1 = few; 5 = many.'},
+ analyzability:{l:'Analyzability',t:'r',d:'Perrow: can work be reduced to known steps? 1 = needs judgment; 5 = clear procedures.'},
+ complexity:{l:'Env. complexity',t:'r',d:'Number and dissimilarity of external elements. 1 = simple; 5 = complex.'},
+ dynamism:{l:'Env. dynamism',t:'r',d:'Speed and unpredictability of change. 1 = stable; 5 = unstable.'},
+ miles_snow:{l:'Miles & Snow',t:'c',d:'Prospector, analyzer, defender or reactor.'},
+ porter:{l:'Porter',t:'c',d:'Differentiation, cost leadership, or a focused version of either.'}
+};
+const CORE=['centralization','formalization','specialization','hierarchy','structural_form','interdependence','coordination','variety','analyzability','complexity','dynamism','miles_snow'];
+const FW={
+ structure:{tag:'Framework 1 · Structure',name:'Structural dimensions + mechanistic vs. organic',keys:['centralization','formalization','specialization','hierarchy','structural_form']},
+ technology:{tag:'Framework 2 · Technology',name:'Thompson interdependence + Perrow technology',keys:['interdependence','coordination','variety','analyzability']},
+ environment:{tag:'Framework 3 · Environment–Strategy',name:'Environmental uncertainty + Miles & Snow / Porter',keys:['complexity','dynamism','miles_snow','porter']}
+};
+const PERROW_E={Routine:4.5,Engineering:3.5,Craft:2.5,'Non-routine':1.5};
+const ENV_E={'Low':4.5,'Low-moderate':3.5,'High-moderate':2.5,'High':1.5};
+const MS_E={defender:4.5,analyzer:3,prospector:1.5};
+const PORTER_E={cost_leadership:4,focused_cost:4,differentiation:2,focused_differentiation:2};
+const REQ_COORD={pooled:1.5,sequential:3,reciprocal:4.5};
+const SCORE_OF={PASS:5,PARTIAL:3,FAIL:1};
+const DOC_CATS=['fact','company','third_party'];
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const r1=x=>Math.round(x*10)/10;
+const num=v=>typeof v==='number'&&isFinite(v)&&v>=1&&v<=5;
+function rated(it){return !!it&&(num(it.rating)||(typeof it.value==='string'&&it.value&&it.value!=='unknown'&&it.value!=='null'))}
+const LV=['Insufficient','Low','Medium','High'];
+function itemLevel(it){
+ if(!rated(it))return 0;
+ const ev=Array.isArray(it.evidence)?it.evidence:[];
+ const docs=ev.filter(e=>DOC_CATS.includes(e.category)).length;
+ let l=docs>=2?3:docs===1?2:1;
+ if(it.contradiction&&String(it.contradiction).trim())l=Math.max(1,l-1);
+ return l;
+}
+function groupLevel(items,keys){const ls=keys.filter(k=>rated(items[k])).map(k=>itemLevel(items[k]));return ls.length?Math.min(...ls):0}
+function gapStatus(g){const a=Math.abs(g);return a<=0.75?'PASS':a<=1.5?'PARTIAL':'FAIL'}
+function perrowQuad(v,a){if(!num(v)||!num(a))return null;const hv=v>3,an=a>=3;return hv?(an?'Engineering':'Non-routine'):(an?'Routine':'Craft')}
+function envQuad(c,d){if(!num(c)||!num(d))return null;const cx=c>3,un=d>3;return un?(cx?'High':'High-moderate'):(cx?'Low-moderate':'Low')}
+const ENV_NAME={'Low':'simple–stable, low uncertainty','Low-moderate':'complex–stable, low-moderate uncertainty','High-moderate':'simple–unstable, high-moderate uncertainty','High':'complex–unstable, high uncertainty'};
+
+function diagnose(ext,ctx){
+ const it=ext.items||{};const val=k=>rated(it[k])?it[k]:null;const rt=k=>val(k)&&num(it[k].rating)?it[k].rating:null;const cv=k=>val(k)&&it[k].value?String(it[k].value).toLowerCase():null;
+ const dims=['centralization','formalization','specialization','hierarchy'].map(rt).filter(x=>x!==null);
+ const M=dims.length>=2?r1(dims.reduce((a,b)=>a+b,0)/dims.length):null;
+ const Mlabel=M===null?'Unknown':M>=3.5?'Mechanistic':M<=2.5?'Organic':'Mixed';
+ const sizeMod=ctx.size==='l'?0.5:ctx.size==='m'?0.25:0;const regMod=ctx.reg?0.5:0;const mod=sizeMod+regMod;
+ const adj=e=>e===null||e===undefined?null:r1(clamp(e+mod,1,5));
+ const pq=perrowQuad(rt('variety'),rt('analyzability'));const eq=envQuad(rt('complexity'),rt('dynamism'));
+ const ms=cv('miles_snow');const po=cv('porter');const form=cv('structural_form');const inter=cv('interdependence');
+ const E={perrow:pq?adj(PERROW_E[pq]):null,env:eq?adj(ENV_E[eq]):null,strat:ms&&MS_E[ms]!==undefined?adj(MS_E[ms]):null,porter:po&&PORTER_E[po]!==undefined?adj(PORTER_E[po]):null};
+ const modTxt=mod?` Expected value includes context modifiers (+${mod}: ${[sizeMod?'size +'+sizeMod:'',regMod?'regulation +'+regMod:''].filter(Boolean).join(', ')}).`:'';
+ function fit(title,Ev,src,keys){
+  if(M===null||Ev===null)return{title,status:'INSUFFICIENT',score:null,keys,rule:`Compare the actual mechanistic index with the design ${src} calls for. Gap ≤0.75 PASS, ≤1.5 PARTIAL, >1.5 FAIL.`,result:M===null?'Not enough structural-dimension ratings to place the actual design.':'Not enough evidence to place this contingency.'};
+  const g=r1(M-Ev);const s=gapStatus(g);
+  const dir=Math.abs(g)<=0.75?'Actual design is close to what '+src+' calls for.':g>0?`Design is more mechanistic (centralized, rule-bound) than ${src} calls for, by ${Math.abs(g)} points.`:`Design is more organic (loose, decentralized) than ${src} calls for, by ${Math.abs(g)} points.`;
+  return{title,status:s,score:r1(clamp(5-1.5*Math.abs(g),1,5)),keys,gap:g,rule:`Actual mechanistic index ${M} vs. expected ${Ev}. Gap ≤0.75 PASS, ≤1.5 PARTIAL, >1.5 FAIL; alignment = 5 − 1.5×|gap|.${modTxt}`,result:dir};
+ }
+ const C={structure:[],technology:[],environment:[]};
+ // F1a consistency
+ if(dims.length>=3){const rg=r1(Math.max(...dims)-Math.min(...dims));const s=rg<=1.5?'PASS':rg<=2.5?'PARTIAL':'FAIL';
+  C.structure.push({title:'Structural dimensions point the same way',status:s,score:SCORE_OF[s],keys:['centralization','formalization','specialization','hierarchy'],rule:`Range of the four dimension ratings = ${rg}. Mechanistic and organic designs show co-varying dimensions; range ≤1.5 PASS, ≤2.5 PARTIAL, >2.5 FAIL.`,result:s==='PASS'?`Dimensions are consistent: a coherent ${Mlabel.toLowerCase()} design (index ${M}).`:`Dimensions pull in different directions (range ${rg}), e.g. authority and rules signal different designs. Check whether this is a deliberate hybrid or a tension.`});}
+ else C.structure.push({title:'Structural dimensions point the same way',status:'INSUFFICIENT',score:null,keys:['centralization','formalization','specialization','hierarchy'],rule:'Needs at least three of the four dimension ratings.',result:'Too few dimensions rated.'});
+ // F1b form vs environment
+ {const keys=['structural_form','complexity','dynamism'];let s=null,why='';const cx=rt('complexity'),dy=rt('dynamism');
+  if(!form||!eq){s='INSUFFICIENT';why='Needs both the structural form and the environment rating.'}
+  else if(form==='functional'){s=eq==='Low'||eq==='Low-moderate'?'PASS':eq==='High-moderate'?'PARTIAL':'FAIL';why='A functional form suits stable environments and few products; it responds slowly when uncertainty is high.'}
+  else if(form==='divisional'){s=eq==='Low'?'PARTIAL':'PASS';why='A divisional form suits complex or changing environments with several products or markets; in a simple, stable one it duplicates resources.'}
+  else if(form==='geographic'){s=cx>3?'PASS':'PARTIAL';why='A geographic form pays off when regional markets are diverse (complexity high).'}
+  else if(form==='matrix'){s=eq==='High'?'PASS':eq==='Low'?'FAIL':'PARTIAL';why='A matrix is justified only when the environment is both complex and uncertain, with dual pressures and scarce shared resources (Daft\'s three conditions).'}
+  else if(form==='horizontal'){s=eq==='High'||eq==='High-moderate'?'PASS':eq==='Low-moderate'?'PARTIAL':'FAIL';why='Horizontal / team-based forms suit fast-changing environments that need learning and speed.'}
+  else if(form==='network'){s=dy>3?'PASS':'PARTIAL';why='A virtual network gives flexibility in unstable environments but weakens control.'}
+  else {s=eq==='High'||eq==='High-moderate'||cx>3?'PASS':'PARTIAL';why='Hybrid forms are common in large firms; they fit when the environment is complex or changing enough to need more than one grouping logic.'}
+  C.structure.push({title:'Structural form fits the environment',status:s,score:SCORE_OF[s]??null,keys,rule:'Daft & Uppal form–environment logic (table in Method).',result:(form&&eq?`${form[0].toUpperCase()+form.slice(1)} form in a ${ENV_NAME[eq]} environment. `:'')+why});}
+ // F2a Thompson
+ {const co=rt('coordination');const keys=['interdependence','coordination'];
+  if(!inter||REQ_COORD[inter]===undefined||co===null)C.technology.push({title:'Coordination matches interdependence',status:'INSUFFICIENT',score:null,keys,rule:'Required ladder level: pooled 1.5, sequential 3, reciprocal 4.5.',result:'Needs both the interdependence type and the coordination rating.'});
+  else{const req=REQ_COORD[inter];const g=r1(co-req);let s=g>=-0.5?'PASS':g>=-1.5?'PARTIAL':'FAIL';let sc=r1(clamp(5-1.5*Math.max(0,-g),1,5));let res=g>=-0.5?`${inter[0].toUpperCase()+inter.slice(1)} interdependence is matched by adequate horizontal coordination (level ${co}).`:`${inter[0].toUpperCase()+inter.slice(1)} interdependence needs coordination around level ${req}, but evidence shows level ${co}: a coordination gap.`;
+   if(g>=2.5){s='PARTIAL';sc=3.5;res=`Coordination (level ${co}) is far heavier than ${inter} interdependence needs: possible over-coordination cost.`}
+   C.technology.push({title:'Coordination matches interdependence',status:s,score:sc,keys,gap:g,rule:`Thompson: pooled → standardization (1.5), sequential → plans and schedules (3), reciprocal → mutual adjustment and teams (4.5). Actual ${co} vs. required ${req}; gap ≥ −0.5 PASS, ≥ −1.5 PARTIAL, else FAIL; gap ≥ +2.5 flags over-coordination.`,result:res});}}
+ C.technology.push(fit('Design fits the core technology (Perrow)',E.perrow,pq?`its ${pq.toLowerCase()} technology`:'its technology',['variety','analyzability','centralization','formalization']));
+ // F3
+ C.environment.push(fit('Design fits environmental uncertainty',E.env,eq?`a ${ENV_NAME[eq]} environment`:'its environment',['complexity','dynamism','centralization','formalization']));
+ if(ms==='reactor')C.environment.push({title:'Design fits strategy (Miles & Snow)',status:'FAIL',score:1.5,keys:['miles_snow'],rule:'Reactor = no consistent strategy (Miles & Snow).',result:'A reactor strategy gives no stable target for structure to fit; design shifts with short-term pressures.'});
+ else C.environment.push(fit('Design fits strategy (Miles & Snow)',E.strat,ms?`a ${ms} strategy`:'its strategy',['miles_snow','centralization','formalization']));
+ if(E.porter!==null&&E.strat!==null){const d=r1(Math.abs(E.porter-E.strat));const s=d<=1.5?'PASS':'PARTIAL';C.environment.push({title:'Strategy signals are consistent (Porter vs. Miles & Snow)',status:s,score:SCORE_OF[s],keys:['porter','miles_snow'],rule:`Expected design under Porter ${E.porter} vs. Miles & Snow ${E.strat}; difference ≤1.5 PASS, else PARTIAL.`,result:s==='PASS'?'Both strategy lenses call for a similar design.':'The two strategy lenses call for different designs: the strategy may be mixed or unclear.'});}
+ // scores
+ const fwScore={},fwLevel={};
+ for(const k in C){const sc=C[k].filter(c=>c.score!==null).map(c=>c.score);fwScore[k]=sc.length?r1(sc.reduce((a,b)=>a+b,0)/sc.length):null;fwLevel[k]=groupLevel(it,FW[k].keys)}
+ const exps=[E.perrow,E.env,E.strat].filter(x=>x!==null);const Estar=exps.length?r1(exps.reduce((a,b)=>a+b,0)/exps.length):null;
+ const synth=fit('Overall: actual design vs. combined contingencies',Estar,'the combination of technology, environment and strategy',['centralization','formalization','specialization','hierarchy']);
+ const coverage=CORE.filter(k=>rated(it[k])).length/CORE.length;
+ const fs=Object.values(fwScore).filter(x=>x!==null);
+ const overall=fs.length?r1(fs.reduce((a,b)=>a+b,0)/fs.length):null;
+ const evidenceState=coverage<0.4||overall===null?'insufficient':coverage<0.6?'provisional':'ok';
+ const lv=Object.values(fwLevel).filter(x=>x>0);const level=evidenceState==='insufficient'?0:lv.length?Math.min(...lv):0;
+ return{M,Mlabel,E,Estar,pq,eq,ms,po,form,inter,mod,checks:C,fwScore,fwLevel,synth,coverage,overall,evidenceState,level};
+}
+/*ENGINE-END*/
+
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CATN={fact:'Verified fact',company:'Company claim',third_party:'Third-party claim',inference:'AI inference',};
+const srcLabel=e=>e.url&&/^https:\/\//i.test(e.url)?`<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title||e.url)}</a> (${esc(e.source)})`:esc(e.source);
+const docs=[];let last=null;
+
+function loadScript(src){return new Promise((ok,no)=>{if(document.querySelector(`script[src="${src}"]`))return ok();const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('Could not load '+src));document.head.appendChild(s)})}
+const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+async function readPdf(f){await loadScript(PDFJS+'pdf.min.js');await loadScript(PDFJS+'pdf.worker.min.js');const L=window.pdfjsLib;L.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js';const pdf=await L.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;let out='';for(let p=1;p<=pdf.numPages;p++){const pg=await pdf.getPage(p);const tc=await pg.getTextContent();out+=`\n[page ${p}] `+tc.items.map(i=>i.str).join(' ');if(out.length>400000)break}return out}
+async function readDocx(f){await loadScript('https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js');const r=await window.mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()});return r.value}
+async function addFiles(list){
+ for(const f of list){const n=f.name.toLowerCase();const d={name:f.name,text:'',state:'reading'};docs.push(d);renderFiles();
+  try{d.text=n.endsWith('.pdf')?await readPdf(f):n.endsWith('.docx')?await readDocx(f):await f.text();d.text=d.text.replace(/\s+/g,' ').trim();d.state=d.text.length<50?'empty':'ok'}catch(e){d.state='error';d.err=e.message}
+  renderFiles()}
+}
+function renderFiles(){$('#files').innerHTML=docs.map((d,i)=>`<li><span><strong>${esc(d.name)}</strong> <span class="muted">${d.state==='reading'?'reading…':d.state==='error'?'could not read':d.state==='empty'?'no text found (scanned PDF?)':Math.round(d.text.length/1000)+'k characters'}</span></span><button type="button" class="x" data-i="${i}" aria-label="Remove ${esc(d.name)}">×</button></li>`).join('')}
+$('#files').addEventListener('click',e=>{const b=e.target.closest('.x');if(b){docs.splice(+b.dataset.i,1);renderFiles()}});
+$('#file').addEventListener('change',e=>{addFiles([...e.target.files]);e.target.value=''});
+const dz=$('#drop');dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('over')});dz.addEventListener('dragleave',()=>dz.classList.remove('over'));dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('over');addFiles([...e.dataTransfer.files])});
+
+const SAMPLES={
+ hul:{org:'Hindustan Unilever (HUL)',ind:'FMCG / consumer goods',size:'l',hq:'India',reg:false,focus:'Central scale vs. local market responsiveness',paste:`Source: DWO course deck, "HUL Organisation Structure 2014" (citing HUL annual reports; IBEF; Business Today)
+- In 2014 HUL was centralised and built around four regional sales branches: North, South, East, West.
+- Brand strategy, product mix and media were set nationally from Mumbai. The model was built for the four metros and reached smaller markets poorly.
+- A Management Committee had executive directors for each category (Home Care, Personal Care, Foods, Refreshment) and function (Finance, HR, Supply Chain, R&D, Customer Development, Legal).
+- Regional rivals (Wagh Bakri, Balaji Wafers, Manpasand, Ghadi) led in their home regions and were preparing to go national.
+
+Source: DWO course deck, "2015-2023 Sanjiv Mehta's changes" (citing IBEF; Business Today; Unilever)
+- Winning in Many Indias (WiMI, c. 2015): 4 regional branches became 14 consumer clusters (later 15), rolling up into 5 sales branches. Clusters were drawn by consumption patterns and stage of economic development; piloted in the South branch.
+- Each cluster got its own products and media; distribution, supply chain and even Legal were localised.
+- Country Category Business Teams (c. 2016-17): small, empowered teams owning their category's results; faster decisions, with new reporting lines to match.
+
+Source: DWO course deck, "2026 under CEO Priya Nair" (citing HUL earnings calls 12 Feb and 30 Apr 2026; Storyboard18; Exchange4media) and "HUL in 2026" (citing HUL FY2025-26 Annual Report; investor presentation 12 Feb 2026; Sep-quarter release 28 Oct 2026)
+- "Unified India" model: business-unit heads (Home Care, Foods, Beauty & Wellbeing, Personal Care) used to answer to both the HUL CEO and Unilever's global category teams; from January 2026 they report only to the HUL CEO. Each BU has its own CMO.
+- One India R&D unit designs innovation for India, linked to global R&D. A dedicated quick-commerce team reports to the HUL sales head.
+- Consumers segmented by spend (Power Spenders, Premiumisers, Democratisers), not by region. Unilever moved from regions to categories in January 2022.
+- Ice cream demerged into Kwality Wall's (India) Ltd, listed 16 February 2026.
+- Environment: fragmented consumer needs; urban/rural differences; fast digital and emerging channels; premiumisation; commodity volatility.
+- Strategy "Winning in New India": volume-led profitable growth, desirable brands, science-led innovation, targeted segments, future-fit go-to-market.
+- Sep 2026 quarter: Rs 18,071 cr turnover, 15% underlying sales growth, 7% underlying volume growth.`},
+ tata:{org:'Tata Sons',ind:'Conglomerate',size:'l',hq:'India',reg:true,focus:'Who holds decision authority in the group?',paste:`Source: DWO course deck, "Who controls Tata? A live governance puzzle" (citing Reuters, 25 and 28 Sep 2026; Tata Group investor information)
+- Tata Trusts hold 66% of Tata Sons equity and have nominee directors on the Tata Sons board.
+- The Trusts say key chairman decisions require support from a majority of their two board nominees.
+- The Tata Sons board reappointed N. Chandrasekaran as chairman and says the vote complied with Tata Sons' governance rules. The Trusts opposed the reappointment.
+- The Trusts also opposed a possible Tata Sons stock-market listing; the board has moved toward a possible listing amid RBI regulatory pressure.
+- Operating companies are independent legal entities; each operates under its own board.`}
+};
+function loadSample(k){const s=SAMPLES[k];$('#org').value=s.org;$('#ind').value=s.ind;$('#size').value=s.size;$('#hq').value=s.hq;$('#reg').checked=s.reg;$('#focus').value=s.focus;$('#paste').value=s.paste;$('#stat').textContent='Sample evidence loaded. Press Analyze.';}
+$('#sHul').addEventListener('click',()=>loadSample('hul'));$('#sTata').addEventListener('click',()=>loadSample('tata'));
+
+function ctxNow(){return{org:$('#org').value.trim(),ind:$('#ind').value.trim(),size:$('#size').value,hq:$('#hq').value.trim(),reg:$('#reg').checked,focus:$('#focus').value.trim()}}
+function docPack(){const ok=docs.filter(d=>d.state==='ok');const p=$('#paste').value.trim();const all=[...ok.map(d=>({name:d.name,text:d.text})),...(p?[{name:'Pasted excerpts',text:p}]:[])];const per=all.length?Math.floor(90000/all.length):0;let cut=false;
+ for(const d of all){if(d.text.length>per){d.text=d.text.slice(0,per);cut=true}}return{docs:all,cut}}
+
+let ACCESS='';try{ACCESS=sessionStorage.getItem('oma-code')||''}catch(e){}
+async function api(path,payload){
+ const r=await fetch('/api/'+path,{method:'POST',headers:{'content-type':'application/json',...(ACCESS?{'x-access-code':ACCESS}:{})},body:JSON.stringify(payload)});
+ let j=null;try{j=await r.json()}catch(e){}
+ if(r.status===401){$('#codeBox').hidden=false;$('#code').focus();throw new Error('This site needs an access code. Enter it and press Analyze again.')}
+ if(!r.ok)throw new Error((j&&j.error)||`Server error ${r.status}${r.status===504?' (timed out: try fewer or shorter documents)':''}`);
+ return j;
+}
+$('#code').addEventListener('change',e=>{ACCESS=e.target.value.trim();try{sessionStorage.setItem('oma-code',ACCESS)}catch(_){}});
+
+// indicators that still need public evidence: unrated, or rated without any documentary evidence
+function gapsOf(ext){const it=ext?.items||{};return [...CORE,'porter'].filter(k=>!rated(it[k])||itemLevel(it[k])<2)}
+function setStep(i){[...$('#steps').children].forEach((li,j)=>{li.className=j<i?'done':j===i?'on':''})}
+const say=t=>{$('#stat').textContent=t};
+
+async function run(){
+ const c=ctxNow();
+ if(!c.org||!c.ind){$('#stat').innerHTML='<span class="err">Enter the organization name and industry.</span>';(c.org?$('#ind'):$('#org')).focus();return}
+ if(docs.some(d=>d.state==='reading')){say('Still reading documents…');return}
+ const btn=$('#run');btn.disabled=true;$('#steps').hidden=false;setStep(0);
+ const t0=Date.now();const tick=setInterval(()=>{const s=Math.round((Date.now()-t0)/1000);$('#clock').textContent=s+'s'},1000);
+ try{
+  const{docs:D,cut}=docPack();let ext=null,web=[],queries=[],gaps=[];
+  if(D.length){setStep(1);say(`Extracting evidence from ${D.length} document${D.length>1?'s':''}…`);ext=await api('extract',{ctx:c,docs:D,web:[]});gaps=gapsOf(ext)}
+  else gaps=[...CORE,'porter'];
+  if(gaps.length){setStep(2);say(`${D.length?'Documents leave '+gaps.length+' indicators uncovered. ':''}Searching public sources…`);
+   const rs=await api('research',{ctx:c,gaps});web=rs.sources||[];queries=rs.queries||[];
+   if(web.length){setStep(3);say(`Found ${web.length} public source${web.length>1?'s':''}. Extracting evidence…`);ext=await api('extract',{ctx:c,docs:D,web})}
+   else if(!ext)throw new Error('No documents were supplied and the web search found no citable public sources. Upload or paste public material and try again.');
+  }
+  setStep(4);const dg=diagnose(ext,c);
+  last={c,ext,dg,recs:null,sources:D.map(d=>d.name),web,queries,gaps,cut,when:new Date().toLocaleString()};render();
+  setStep(5);say('Writing recommendations…');
+  try{last.recs=await api('recommend',{brief:briefOf(last)})}catch(e){last.recErr=e.message||String(e)}
+  render();setStep(6);say('Done. Results below.');
+  try{localStorage.setItem('oma-last',JSON.stringify(last))}catch(e){}
+  $('#res').scrollIntoView?.({behavior:'smooth'});
+ }catch(e){$('#stat').innerHTML=`<span class="err">${esc(e.message||e)}</span>`}
+ finally{btn.disabled=false;clearInterval(tick)}
+}
+function briefOf(L){const{c,ext,dg}=L;return{organization:c.org,industry:c.ind,focus:c.focus||null,summary:ext.org_summary,
+ actual_design:{mechanistic_index:dg.M,label:dg.Mlabel,form:dg.form},contingencies:{perrow:dg.pq,environment:dg.eq,miles_snow:dg.ms,porter:dg.po,interdependence:dg.inter,units:ext.items?.interdependence?.units||null},
+ ratings:Object.fromEntries(Object.keys(ITEMS).map(k=>[k,ext.items?.[k]?.rating??ext.items?.[k]?.value??null])),
+ checks:Object.fromEntries(Object.entries(dg.checks).map(([k,v])=>[k,v.map(x=>({check:x.title,status:x.status,finding:x.result}))])),overall:dg.synth.result,evidence_gaps:ext.evidence_gaps||[]}}
+$('#run').addEventListener('click',run);
+
+const pill=s=>`<span class="pill ${s}">${s==='INSUFFICIENT'?'INSUFFICIENT EVIDENCE':s}</span>`;
+const confChip=l=>`<span class="conf">${LV[l]==='Insufficient'?'No evidence':LV[l]+' confidence'}</span>`;
+function evList(it){const ev=Array.isArray(it?.evidence)?it.evidence:[];return ev.length?`<ul>${ev.map(e=>`<li>“${esc(e.text)}” <span class="muted">· ${srcLabel(e)}</span> <span class="cat">${esc(CATN[e.category]||e.category||'?')}${e.paraphrase?' · not verbatim':''}</span></li>`).join('')}</ul>`:'<p class="muted">No evidence extracted.</p>'}
+function itemDetail(k,it){return `<div class="ev"><p class="muted">${esc(ITEMS[k].d)}</p>${it?.units?`<p><strong>Units:</strong> ${esc(it.units)}</p>`:''}${it?.rationale?`<p><strong>Rationale:</strong> ${esc(it.rationale)}</p>`:''}${evList(it)}${it?.contradiction?`<p><strong>Contradiction:</strong> ${esc(it.contradiction)}</p>`:''}${it?.missing?`<p><strong>Evidence needed:</strong> ${esc(it.missing)}</p>`:''}</div>`}
+function indRow(k,it){const r=num(it?.rating)?it.rating:null;const v=it&&it.value&&it.value!=='unknown'?String(it.value).replace(/_/g,' '):null;const l=itemLevel(it);
+ const mid=ITEMS[k].t==='r'?`<div class="seg" aria-label="${r?'rating '+r+' of 5':'not rated'}">${[1,2,3,4,5].map(i=>`<i class="${r&&i<=r?'f':''}"></i>`).join('')}</div>`:`<div class="val">${v?esc(v):'<span class="muted">Unknown</span>'}</div>`;
+ return `<details class="ind"><summary><span class="nm" title="${esc(ITEMS[k].d)}">${ITEMS[k].l}</span>${mid}<span class="cv">${ITEMS[k].t==='r'?(r?r+'/5':'–'):''} ${confChip(l)}</span></summary>${itemDetail(k,it)}</details>`}
+function whyBox(ch,it){const lvls=ch.keys.filter(k=>rated(it[k])).map(k=>itemLevel(it[k]));const l=lvls.length&&ch.status!=='INSUFFICIENT'?Math.min(...lvls):0;
+ return `<details><summary>Why this diagnosis?</summary><div class="why"><p><strong>Rule applied:</strong> ${esc(ch.rule)}</p><p><strong>Confidence:</strong> ${LV[l]==='Insufficient'?'Insufficient evidence':LV[l]} (lowest confidence among the indicators used).</p><div class="scroll"><table><thead><tr><th>Indicator</th><th>Value</th><th>Evidence</th></tr></thead><tbody>${ch.keys.map(k=>{const x=it[k];const v=x?(num(x.rating)?x.rating+'/5':x.value||'–'):'–';const ev=(x?.evidence||[]).map(e=>`“${esc(e.text)}” <span class="muted">(${srcLabel(e)}; ${esc(CATN[e.category]||e.category)}${e.paraphrase?', not verbatim':''})</span>`).join('<br>')||'<span class="muted">none</span>';return `<tr><td>${ITEMS[k].l}</td><td>${esc(String(v).replace(/_/g,' '))}</td><td>${ev}${x?.contradiction?`<br><strong>Contradiction:</strong> ${esc(x.contradiction)}`:''}</td></tr>`}).join('')}</tbody></table></div></div></details>`}
+function chkCard(ch,it){return `<div class="chk"><div class="t"><b>${esc(ch.title)}</b>${pill(ch.status)}</div><p>${esc(ch.result)}</p>${whyBox(ch,it)}</div>`}
+function recCards(list){if(!Array.isArray(list)||!list.length)return '<p class="muted">No recommendations returned.</p>';return `<div class="rg">${list.map(r=>`<div class="rc"><b>${esc(r.action)}</b>${esc(r.why)}<dl><dt>Benefit</dt><dd>${esc(r.benefit)}</dd><dt>Risk / trade-off</dt><dd>${esc(r.risk)}</dd>${r.assumption?`<dt>Assumption</dt><dd>${esc(r.assumption)}</dd>`:''}</dl></div>`).join('')}</div>`}
+function fitWord(s){return s===null?'insufficient evidence':s>=4?'good fit':s>=2.75?'partial fit':'likely misfit'}
+function headline(L){const{c,dg}=L;if(dg.evidenceState==='insufficient')return `${c.org}: not enough evidence for a definitive diagnosis`;const s=dg.synth;const tail=s.status==='INSUFFICIENT'?'contingency evidence is incomplete':s.status==='PASS'?'design broadly matches its technology, environment and strategy':s.gap>0?'design is more mechanistic than its contingencies call for':'design is more organic than its contingencies call for';return `${c.org}: ${fitWord(dg.overall)}. The ${tail}`}
+
+function spectrum(dg){const pos=v=>((v-1)/4*100).toFixed(1)+'%';
+ const rows=[['Technology',dg.pq?'Perrow: '+dg.pq:'Perrow',dg.E.perrow],['Environment',dg.eq?ENV_NAME[dg.eq]:'Uncertainty',dg.E.env],['Strategy',dg.ms?'Miles & Snow: '+dg.ms:'Miles & Snow',dg.E.strat],['Strategy',dg.po?'Porter: '+dg.po.replace(/_/g,' '):'Porter',dg.E.porter]];
+ const M=dg.M;const act=`<div class="sr"><div class="lab"><b>Actual design</b>${M===null?'not enough evidence':`${dg.Mlabel}, index ${M}`}</div><div class="trk">${M===null?'<span class="none">no evidence</span>':`<span class="dot act" style="left:${pos(M)}"></span>`}</div></div>`;
+ const req=rows.map(([a,b,v])=>{let inner='<span class="none">no evidence</span>';if(v!==null){inner='';if(M!==null){const g=Math.abs(M-v);const col=g<=0.75?'var(--pass)':g<=1.5?'var(--part)':'var(--fail)';inner+=`<span class="gapbar" style="left:${pos(Math.min(M,v))};width:${(Math.abs(M-v)/4*100).toFixed(1)}%;background:${col}"></span><span class="mline" style="left:${pos(M)}"></span>`}inner+=`<span class="dot" style="left:${pos(v)}" title="Required ${v}"></span>`}return `<div class="sr"><div class="lab"><b>${a} requires ${v===null?'–':v}</b>${esc(b)}</div><div class="trk">${inner}</div></div>`}).join('');
+ return `<div class="sp">${act}${req}</div><div class="axis"><div></div><div><span>1 · Organic</span><span>3 · Mixed</span><span>5 · Mechanistic</span></div></div>`}
+
+function render(){const L=last;if(!L)return;const{c,ext,dg,recs}=L;const it=ext.items||{};const R=$('#res');R.hidden=false;
+ const ov=dg.overall;const showScore=dg.evidenceState!=='insufficient';
+ let h=`<section class="band hero"><div class="wrap"><h2>${esc(headline(L))}</h2><p class="sum">${esc(ext.org_summary||'')}</p><p class="muted" style="font-size:14px;margin:8px 0 0">Unit of analysis: ${esc(ext.unit_of_analysis||'whole organization')} · Evidence period: ${esc(ext.as_of||'not stated')} · Documents: ${L.sources.length?esc(L.sources.join(', ')):'none uploaded'} · Public web sources: ${(L.web||[]).length}${L.cut?' · long documents were truncated':''} · Run ${esc(L.when)}</p>
+ <div class="kpis"><div class="kpi"><div class="v">${showScore&&ov!==null?ov+'<span style="font-size:.5em" class="muted">/5</span>':'–'}</div><div class="l">Overall fit${dg.evidenceState==='provisional'?' (provisional)':''}</div></div>
+ ${Object.keys(FW).map(k=>`<div class="kpi"><div class="v">${dg.fwScore[k]===null?'–':dg.fwScore[k]}</div><div class="l">${FW[k].tag.split('· ')[1]}: ${fitWord(dg.fwScore[k])}</div></div>`).join('')}
+ <div class="kpi"><div class="v">${Math.round(dg.coverage*100)}%</div><div class="l">Evidence coverage · ${LV[dg.level]==='Insufficient'?'insufficient':LV[dg.level].toLowerCase()+' confidence'}</div></div></div>
+ ${dg.evidenceState==='insufficient'?'<div class="banner warn"><strong>INSUFFICIENT EVIDENCE.</strong> Fewer than 40% of core indicators could be rated, so no overall rating is given. Add annual reports, organization announcements or news coverage and run again.</div>':dg.evidenceState==='provisional'?'<div class="banner warn"><strong>Provisional.</strong> Evidence covers under 60% of core indicators; treat the overall score as indicative.</div>':''}
+ ${(L.web||[]).length?`<div class="banner">${L.sources.length?'Documents did not cover '+L.gaps.length+' indicator'+(L.gaps.length>1?'s':'')+', so':'No documents were uploaded, so'} the analyzer searched the web (${(L.queries||[]).length} searches) and used ${L.web.length} cited public pages, listed under Limits below.</div>`:''}
+ ${ext.audit?`<div class="banner">Source check: ${ext.audit.kept} evidence items kept${ext.audit.rejected?`, <strong>${ext.audit.rejected} rejected</strong> for not citing an uploaded document or retrieved page`:''}${ext.audit.paraphrased?`, ${ext.audit.paraphrased} not found verbatim (treated as AI inference)`:''}${ext.audit.cleared.length?`. Ratings removed for lack of valid evidence: ${esc(ext.audit.cleared.join(', '))}`:''}.</div>`:''}
+ </div></section>`;
+ h+=`<section class="band spec"><div class="wrap"><h2>Where the design sits vs. where it should sit</h2><p class="cap muted">The orange dot is the actual design (mean of centralization, formalization, specialization and hierarchy). Each row shows the design a contingency calls for; the bar is the gap, coloured by status.</p>${spectrum(dg)}<p style="margin-top:14px">${pill(dg.synth.status)} ${esc(dg.synth.result)}</p></div></section>`;
+ for(const k of Object.keys(FW)){const f=FW[k];
+  const cls=k==='structure'?`Actual design: <strong>${dg.Mlabel}</strong>${dg.M!==null?' (index '+dg.M+')':''}${dg.form?' · form: <strong>'+esc(dg.form)+'</strong>':''}`:k==='technology'?`Interdependence: <strong>${dg.inter?esc(dg.inter):'unknown'}</strong>${it.interdependence?.units?' ('+esc(it.interdependence.units)+')':''} · Perrow: <strong>${dg.pq||'unknown'}</strong>`:`Environment: <strong>${dg.eq?ENV_NAME[dg.eq]:'unknown'}</strong> · Miles &amp; Snow: <strong>${dg.ms?esc(dg.ms):'unknown'}</strong> · Porter: <strong>${dg.po?esc(dg.po.replace(/_/g,' ')):'unknown'}</strong>`;
+  h+=`<section class="band fw" id="fw-${k}"><div class="wrap"><div class="fwh"><div><div class="tag">${f.tag}</div><h2>${f.name}</h2></div><div class="score"><div class="v">${dg.fwScore[k]===null?'–':dg.fwScore[k]}<small>/5</small></div><div class="muted" style="font-size:13px">${fitWord(dg.fwScore[k])} · ${LV[dg.fwLevel[k]]==='Insufficient'?'no evidence':LV[dg.fwLevel[k]].toLowerCase()+' confidence'}</div></div></div>
+  <div class="fwb"><div><h3>Indicators</h3><p class="cls">${cls}</p>${f.keys.map(x=>indRow(x,it[x])).join('')}<p class="muted" style="font-size:13px">Tap an indicator for its evidence. Ratings describe degree, not quality.</p></div>
+  <div><h3>Fit checks</h3>${dg.checks[k].map(ch=>chkCard(ch,it)).join('')}</div></div>
+  <div class="recs"><h3>Recommendations</h3>${recs?recCards(recs.frameworks?.[k]):L.recErr?`<p class="err">Recommendations failed: ${esc(L.recErr)}</p>`:'<p class="muted">Writing recommendations…</p>'}</div></div></section>`}
+ if(recs?.options?.length)h+=`<section class="band opts fw"><div class="wrap"><h2>Operating-model options</h2><div class="og">${recs.options.map(o=>`<div class="oc"><h3>${esc(o.name)}</h3>${esc(o.description)}<dl><dt>Fits when</dt><dd>${esc(o.fits_when)}</dd><dt>Benefits</dt><dd>${esc(o.benefits)}</dd><dt>Risks</dt><dd>${esc(o.risks)}</dd></dl></div>`).join('')}</div></div></section>`;
+ h+=`<section class="band lims fw"><div class="wrap"><h2>Limits of this diagnosis</h2><div class="lg"><div><h3>Evidence gaps</h3><ul>${(ext.evidence_gaps||[]).map(g=>`<li>${esc(g)}</li>`).join('')||'<li>None reported.</li>'}</ul></div><div><h3>Public web sources used</h3>${(L.web||[]).length?`<ul>${L.web.map(w=>`<li>${/^https:\/\//i.test(w.url)?`<a href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.title||w.url)}</a>`:esc(w.title||w.url)} <span class="muted">(${esc(w.id)}${w.page_age?', '+esc(w.page_age):''})</span></li>`).join('')}</ul>`:'<p class="muted">None: all evidence came from uploaded documents.</p>'}</div><div><h3>Evidence to collect next</h3><ul>${(recs?.next_evidence||[]).map(g=>`<li>${esc(g)}</li>`).join('')||'<li class="muted">—</li>'}</ul></div><div><h3>What the AI cannot determine</h3><ul><li>Informal power and who really decides</li><li>Undocumented workarounds and approval habits</li><li>Quality of day-to-day communication</li><li>Employee perceptions and morale</li><li>How often coordination actually fails</li></ul><p class="muted" style="font-size:14px">Secondary-data diagnosis is evidence-informed, not a substitute for internal investigation by a manager or consultant.</p></div></div>
+ <div class="acts"><button type="button" class="btn" id="dl">Download report (.html)</button><button type="button" class="btn" id="cp">Copy summary</button><button type="button" class="btn" id="again">New analysis</button><span class="status" id="actMsg" aria-live="polite"></span></div></div></section>`;
+ h+=`<section class="band meth"><div class="wrap"><h2>Method and scoring rules</h2>
+ <details><summary>Pipeline</summary><p>1) Claude extracts evidence from the uploaded documents and rates 13 indicators against fixed anchors. 2) For indicators the documents do not cover with documentary evidence, a live web search collects public pages; only the passages the search cites are kept. 3) Extraction is re-run on documents plus cited web passages, under a rule that forbids background knowledge. The server rejects any evidence item that does not name an uploaded document or a retrieved page, checks that quotes appear in the source (otherwise they count as AI inference), and clears any rating left without valid evidence. 4) Fixed rules in this page (not the AI) classify technology and environment and compute every fit check. 5) Claude writes recommendations from the computed diagnosis only. The same rules apply to every organization; only the evidence changes.</p></details>
+ <details><summary>Expected design (1 organic – 5 mechanistic)</summary><div class="scroll"><table><tr><th>Contingency</th><th>Category → expected index</th></tr><tr><td>Perrow (variety &gt;3 = high; analyzability ≥3 = analyzable)</td><td>Routine 4.5 · Engineering 3.5 · Craft 2.5 · Non-routine 1.5</td></tr><tr><td>Uncertainty (complexity &gt;3 = complex; dynamism &gt;3 = unstable)</td><td>Simple–stable 4.5 · Complex–stable 3.5 · Simple–unstable 2.5 · Complex–unstable 1.5</td></tr><tr><td>Miles &amp; Snow</td><td>Defender 4.5 · Analyzer 3 · Prospector 1.5 · Reactor = FAIL (no consistent strategy)</td></tr><tr><td>Porter</td><td>Cost leadership 4 · Differentiation 2 (focus variants the same)</td></tr><tr><td>Context modifiers</td><td>+0.5 heavily regulated; +0.5 over 10,000 employees; +0.25 for 1,000–10,000 (larger and regulated firms need more formalization)</td></tr></table></div></details>
+ <details><summary>Status and score rules</summary><div class="scroll"><table><tr><th>Check</th><th>Rule</th></tr><tr><td>Design vs. contingency</td><td>gap = actual index − expected. |gap| ≤0.75 PASS, ≤1.5 PARTIAL, &gt;1.5 FAIL. Score = 5 − 1.5×|gap| (min 1).</td></tr><tr><td>Thompson coordination</td><td>Required ladder level: pooled 1.5, sequential 3, reciprocal 4.5. gap ≥ −0.5 PASS, ≥ −1.5 PARTIAL, else FAIL; ≥ +2.5 flags over-coordination.</td></tr><tr><td>Dimension consistency</td><td>Range of the four dimensions ≤1.5 PASS, ≤2.5 PARTIAL, &gt;2.5 FAIL.</td></tr><tr><td>Form vs. environment</td><td>Functional: stable environments. Divisional: complex or changing, several products. Geographic: diverse regional markets. Matrix: only complex and uncertain. Horizontal: high uncertainty. Network: unstable. Hybrid: complex or changing.</td></tr><tr><td>Framework score</td><td>Mean of its check scores (PASS 5, PARTIAL 3, FAIL 1 for categorical checks). Overall = equal-weight mean of the three frameworks.</td></tr><tr><td>Evidence sufficiency</td><td>Coverage = rated core indicators ÷ 12. Under 40% → INSUFFICIENT EVIDENCE, no overall rating; under 60% → provisional.</td></tr><tr><td>Confidence</td><td>Per indicator: High = 2+ documentary items (fact, company or third-party claim); Medium = 1; Low = AI inference only, or quotes not found verbatim in the source. A contradiction lowers it one level. Frameworks take their lowest indicator.</td></tr></table></div></details></div></section>`;
+ R.innerHTML=h;
+ $('#dl').addEventListener('click',download);$('#cp').addEventListener('click',copySum);$('#again').addEventListener('click',()=>{window.scrollTo({top:0,behavior:'smooth'});$('#org').focus()});
+}
+
+function summaryText(){const{c,dg,recs}=last;let t=`OPERATING MODEL ANALYZER: ${c.org} (${c.ind})\n${headline(last)}\nOverall fit: ${dg.evidenceState==='insufficient'?'insufficient evidence':dg.overall+'/5'} · coverage ${Math.round(dg.coverage*100)}%\n`;
+ for(const k of Object.keys(FW)){t+=`\n${FW[k].tag}: ${dg.fwScore[k]??'–'}/5 (${fitWord(dg.fwScore[k])})\n`;dg.checks[k].forEach(ch=>t+=`- [${ch.status}] ${ch.title}: ${ch.result}\n`);(recs?.frameworks?.[k]||[]).forEach(r=>t+=`  > ${r.action}: ${r.why}\n`)}return t}
+async function copySum(){try{await navigator.clipboard.writeText(summaryText());$('#actMsg').textContent='Summary copied.'}catch(e){$('#actMsg').textContent='Copy was blocked by the browser.'}}
+function reportHtml(){const R=$('#res').cloneNode(true);R.querySelectorAll('.acts').forEach(x=>x.remove());R.querySelectorAll('details').forEach(d=>d.setAttribute('open',''));const css=[...document.querySelectorAll('style')].map(s=>s.textContent).join('\n');
+ return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(last.c.org)} – Operating model diagnosis</title><style>${css}\n:root{color-scheme:light}</style></head><body><header class="band top"><div class="wrap"><h1>Operating Model Analyzer</h1><p class="lede">Diagnostic report · ${esc(last.c.org)} · ${esc(last.c.ind)} · generated ${esc(last.when)}. Open in a browser and print to PDF if needed.</p></div></header>${R.innerHTML}<footer class="band"><div class="wrap">Transparent diagnostic indices for consulting discussion, not validated measurements. Group 7, IIM Lucknow.</div></footer></body></html>`}
+function download(){const name=(last.c.org.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'')||'organization')+'-operating-model-diagnosis.html';
+ const url=URL.createObjectURL(new Blob([reportHtml()],{type:'text/html'}));const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);$('#actMsg').textContent='Report downloaded. Open it and print to PDF if needed.'}
+
+try{const s=localStorage.getItem('oma-last');if(s){last=JSON.parse(s);if(last&&last.ext&&last.c){last.dg=diagnose(last.ext,last.c);render();$('#stat').textContent='Showing your last analysis below.'}}}catch(e){}
+}
+</script>
+</body>
+</html>
