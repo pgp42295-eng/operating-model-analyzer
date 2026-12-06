@@ -400,12 +400,27 @@ export function buildPack(raw, sources) {
     return ids;
   };
   const r = raw || {}; const RI = r.ind || {}; const ind = {};
-  const n3 = v => { const x = typeof v === 'number' ? v : (v !== null && v !== undefined && v !== '' && !isNaN(+v) ? +v : null); return x === 1 || x === 2 || x === 3 ? x : null; };
+  // Accept 1/2/3 as numbers, numeric strings ("2", "2 (4–5 layers)") or the scale words of Appendix A.
+  const n3 = v => {
+    if (typeof v === 'number') return v === 1 || v === 2 || v === 3 ? v : null;
+    if (v === null || v === undefined) return null;
+    const t = String(v).toLowerCase().trim();
+    if (!t || /^(null|n\/?a|unknown|insufficient)/.test(t)) return null;
+    const d = t.match(/^\s*([123])(\b|\.|\s|$)/); if (d) return +d[1];
+    const W = [[/moderately|medium|moderate|mixed|tiered|shared|adequate|\bfew\b|rung\s*2|planning|partial|several/, 2],
+      [/decentrali|\bflat\b|\blow\b|simple|abundant|\bnone\b|rung\s*1|standardi|local level/, 1],
+      [/unstable|centrali|\btall\b|\bhigh\b|complex|scarce|\bmany\b|rung\s*3|mutual|headquarters|board/, 3],
+      [/\bstable\b/, 1]];
+    for (const [rx, n] of W) if (rx.test(t)) return n;
+    return null;
+  };
+  const num = v => { if (typeof v === 'number' && v > 0) return v; const m = String(v ?? '').match(/\d+/); return m ? +m[0] : null; };
   for (const code of ['SD1', 'SD2', 'SD3', 'SD4', 'SD5', 'SD7', 'EU1', 'EU2', 'EU3', 'EU5']) {
     const x = RI[code] || {}; const ev = take(x.evidence, code); let value = n3(x.value);
     if (value !== null && !ev.length) { value = null; audit.cleared.push(code); }
     const o = { value, ev, rationale: String(x.rationale || ''), conflict: String(x.conflict || ''), missing: String(x.missing || (value === null ? 'No evidence found in the sources.' : '')) };
-    if (code === 'SD3' && typeof x.layers === 'number' && ev.length) o.layers = x.layers;
+    if (code === 'SD3' && ev.length) { const L = num(x.layers) || (/layer/i.test(String(x.value ?? '')) ? num(x.value) : null); if (L) { o.layers = L; if (o.value === null) o.value = L >= 6 ? 3 : L >= 4 ? 2 : 1; } }
+    if (o.value === null && ev.length) o.missing = String(x.missing || 'Evidence was found but no rating could be read from it; review the entries and rate manually.');
     if (code === 'SD5') o.decisions = (Array.isArray(x.decisions) ? x.decisions : []).slice(0, 8).map(d => ({ decision: String(d?.decision || 'Decision'), value: n3(d?.value), market_facing: !!d?.market_facing, ev: take(d?.evidence, 'SD5', 'Decision: ' + (d?.decision || '')), conflict: String(d?.conflict || '') })).filter(d => d.value && d.ev.length);
     if (code === 'EU1') o.sectors = (Array.isArray(x.sectors) ? x.sectors : []).slice(0, 11).map(t => ({ sector: String(t?.sector || ''), ev: take(t?.evidence, 'EU1', 'Sector: ' + (t?.sector || '')) })).filter(t => t.sector && t.ev.length);
     if (code === 'EU5') o.responses = Array.isArray(x.responses) ? x.responses.map(String).slice(0, 8) : [];
