@@ -4,5 +4,10 @@
   "private": true,
   "type": "module",
   "description": "Organization-design diagnostic: structure, technology and environment-strategy fit from uploaded documents and live public web sources.",
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "unpdf": "^2.2.3"
+  }
 }

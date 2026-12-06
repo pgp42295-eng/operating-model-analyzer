@@ -9,8 +9,6 @@ const MAX_SEARCHES = Math.max(1, Math.min(20, parseInt(process.env.MAX_SEARCHES 
 export function guard(req, res) {
   if (req.method !== 'POST') { res.status(405).json({ error: 'Use POST' }); return false; }
   if (!process.env.GEMINI_API_KEY && !process.env.ANTHROPIC_API_KEY) { res.status(500).json({ error: 'Server has no AI key. Add GEMINI_API_KEY (free) in Vercel > Settings > Environment Variables and redeploy.' }); return false; }
-  const code = process.env.ACCESS_CODE;
-  if (code && req.headers['x-access-code'] !== code) { res.status(401).json({ error: 'Access code required.' }); return false; }
   return true;
 }
 export function body(req) {

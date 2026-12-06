@@ -56,6 +56,7 @@ textarea{min-height:150px;resize:vertical;line-height:1.45}
 .btn.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-size:17px;padding:12px 26px}
 .btn.primary:disabled{opacity:.55;cursor:wait}
 .btn.small{min-height:36px;padding:6px 12px;font-size:14px}
+.urlrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 .samples{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;font-size:14px}
 .go{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:22px}
 .status{font-size:15px}
@@ -76,12 +77,6 @@ textarea{min-height:150px;resize:vertical;line-height:1.45}
     <h3>Organization</h3>
     <div class="f"><label for="org">Organization name *</label><input type="text" id="org" autocomplete="off" placeholder="e.g. Hindustan Unilever"></div>
     <div class="f"><label for="ind">Industry *</label><input type="text" id="ind" list="inds" autocomplete="off" placeholder="e.g. FMCG"><datalist id="inds"><option>FMCG / consumer goods</option><option>IT services</option><option>Banking & financial services</option><option>Pharmaceuticals</option><option>Automotive</option><option>Telecom</option><option>Retail & e-commerce</option><option>Energy & utilities</option><option>Airlines</option><option>Conglomerate</option><option>Technology / software</option></datalist></div>
-    <div class="row2">
-     <div class="f"><label for="size">Employees</label><select id="size"><option value="">Not sure</option><option value="s">Under 1,000</option><option value="m">1,000 – 10,000</option><option value="l">Over 10,000</option></select></div>
-     <div class="f"><label for="hq">HQ country</label><input type="text" id="hq" autocomplete="off" placeholder="e.g. India"></div>
-    </div>
-    <label class="check"><input type="checkbox" id="reg"><span>Heavily regulated industry (banking, pharma, aviation, utilities…). Raises the formalization the design is expected to have.</span></label>
-    <div class="f"><label for="focus">What do you want to investigate? (optional)</label><input type="text" id="focus" autocomplete="off" placeholder="e.g. Central GBS vs. local business-unit autonomy"></div>
    </div>
 
    <div class="panel">
@@ -93,9 +88,9 @@ textarea{min-height:150px;resize:vertical;line-height:1.45}
      <input type="file" id="file" multiple accept=".pdf,.docx,.txt,.md,.csv" hidden>
     </div>
     <ul class="files" id="files"></ul>
-    <div class="f" style="margin-top:14px"><label for="paste">Or paste public text excerpts</label><textarea id="paste" placeholder="Paste extracts from annual reports, news articles or earnings calls. Put a line like 'Source: …' above each one so it can be cited."></textarea>
-     <div class="hint">The analysis uses only what you upload or paste here. Indicators your documents do not cover are marked "insufficient evidence"; the AI never fills gaps from its own memory.</div></div>
-    <div class="samples"><span class="muted">Try:</span><button type="button" class="btn small" id="sHul">HUL sample (course evidence)</button><button type="button" class="btn small" id="sTata">Stress test: Tata Sons, contradictory</button></div>
+    <div class="f" style="margin-top:14px"><label for="url">Or add a web page / PDF link</label>
+     <div class="urlrow"><input type="text" id="url" inputmode="url" autocomplete="off" placeholder="https://… annual report, press release or news article"><button type="button" class="btn" id="addUrl">Add link</button></div>
+     <div class="hint">The page is fetched and read like an uploaded document. Indicators your documents and links do not cover are marked "insufficient evidence"; the AI never fills gaps from its own memory.</div></div>
    </div>
   </form>
 
@@ -103,7 +98,6 @@ textarea{min-height:150px;resize:vertical;line-height:1.45}
    <button type="button" class="btn primary" id="run">Analyze organization</button>
    <span class="status" id="stat" aria-live="polite"></span><span class="muted" id="clock" style="font-size:14px"></span>
   </div>
-  <div id="codeBox" class="f" hidden style="max-width:22rem;margin-top:14px"><label for="code">Access code</label><input type="text" id="code" autocomplete="off"></div>
   <ol class="steps" id="steps" hidden><li>Reading documents</li><li>Extracting evidence</li><li>Scoring frameworks</li><li>Writing recommendations</li></ol>
  </div>
 </header>
@@ -347,54 +341,28 @@ async function addFiles(list){
   try{d.text=n.endsWith('.pdf')?await readPdf(f):n.endsWith('.docx')?await readDocx(f):await f.text();d.text=d.text.replace(/\s+/g,' ').trim();d.state=d.text.length<50?'empty':'ok'}catch(e){d.state='error';d.err=e.message}
   renderFiles()}
 }
-function renderFiles(){$('#files').innerHTML=docs.map((d,i)=>`<li><span><strong>${esc(d.name)}</strong> <span class="muted">${d.state==='reading'?'reading…':d.state==='error'?'could not read':d.state==='empty'?'no text found (scanned PDF?)':Math.round(d.text.length/1000)+'k characters'}</span></span><button type="button" class="x" data-i="${i}" aria-label="Remove ${esc(d.name)}">×</button></li>`).join('')}
+function renderFiles(){$('#files').innerHTML=docs.map((d,i)=>`<li><span><strong>${esc(d.name)}</strong> <span class="muted">${d.state==='reading'?'reading…':d.state==='error'?'could not read'+(d.err?': '+esc(d.err.slice(0,120)):''):d.state==='empty'?'no text found (scanned PDF?)':Math.round(d.text.length/1000)+'k characters'}</span></span><button type="button" class="x" data-i="${i}" aria-label="Remove ${esc(d.name)}">×</button></li>`).join('')}
 $('#files').addEventListener('click',e=>{const b=e.target.closest('.x');if(b){docs.splice(+b.dataset.i,1);renderFiles()}});
+async function addUrl(){const u=$('#url').value.trim();if(!/^https?:\/\/\S+\.\S+/i.test(u)){$('#stat').innerHTML='<span class="err">Enter a full link starting with https://</span>';return}
+ $('#url').value='';const d={name:u,text:'',state:'reading',url:u};docs.push(d);renderFiles();
+ try{const j=await api('fetch-url',{url:u});d.text=j.text||'';d.name=(j.title?j.title.slice(0,90)+' – ':'')+new URL(j.url||u).hostname;d.state=d.text.length<50?'empty':'ok'}catch(e){d.state='error';d.err=e.message}
+ renderFiles()}
+$('#addUrl').addEventListener('click',addUrl);$('#url').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addUrl()}});
 $('#file').addEventListener('change',e=>{addFiles([...e.target.files]);e.target.value=''});
 const dz=$('#drop');dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('over')});dz.addEventListener('dragleave',()=>dz.classList.remove('over'));dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('over');addFiles([...e.dataTransfer.files])});
 
-const SAMPLES={
- hul:{org:'Hindustan Unilever (HUL)',ind:'FMCG / consumer goods',size:'l',hq:'India',reg:false,focus:'Central scale vs. local market responsiveness',paste:`Source: DWO course deck, "HUL Organisation Structure 2014" (citing HUL annual reports; IBEF; Business Today)
-- In 2014 HUL was centralised and built around four regional sales branches: North, South, East, West.
-- Brand strategy, product mix and media were set nationally from Mumbai. The model was built for the four metros and reached smaller markets poorly.
-- A Management Committee had executive directors for each category (Home Care, Personal Care, Foods, Refreshment) and function (Finance, HR, Supply Chain, R&D, Customer Development, Legal).
-- Regional rivals (Wagh Bakri, Balaji Wafers, Manpasand, Ghadi) led in their home regions and were preparing to go national.
 
-Source: DWO course deck, "2015-2023 Sanjiv Mehta's changes" (citing IBEF; Business Today; Unilever)
-- Winning in Many Indias (WiMI, c. 2015): 4 regional branches became 14 consumer clusters (later 15), rolling up into 5 sales branches. Clusters were drawn by consumption patterns and stage of economic development; piloted in the South branch.
-- Each cluster got its own products and media; distribution, supply chain and even Legal were localised.
-- Country Category Business Teams (c. 2016-17): small, empowered teams owning their category's results; faster decisions, with new reporting lines to match.
-
-Source: DWO course deck, "2026 under CEO Priya Nair" (citing HUL earnings calls 12 Feb and 30 Apr 2026; Storyboard18; Exchange4media) and "HUL in 2026" (citing HUL FY2025-26 Annual Report; investor presentation 12 Feb 2026; Sep-quarter release 28 Oct 2026)
-- "Unified India" model: business-unit heads (Home Care, Foods, Beauty & Wellbeing, Personal Care) used to answer to both the HUL CEO and Unilever's global category teams; from January 2026 they report only to the HUL CEO. Each BU has its own CMO.
-- One India R&D unit designs innovation for India, linked to global R&D. A dedicated quick-commerce team reports to the HUL sales head.
-- Consumers segmented by spend (Power Spenders, Premiumisers, Democratisers), not by region. Unilever moved from regions to categories in January 2022.
-- Ice cream demerged into Kwality Wall's (India) Ltd, listed 16 February 2026.
-- Environment: fragmented consumer needs; urban/rural differences; fast digital and emerging channels; premiumisation; commodity volatility.
-- Strategy "Winning in New India": volume-led profitable growth, desirable brands, science-led innovation, targeted segments, future-fit go-to-market.
-- Sep 2026 quarter: Rs 18,071 cr turnover, 15% underlying sales growth, 7% underlying volume growth.`},
- tata:{org:'Tata Sons',ind:'Conglomerate',size:'l',hq:'India',reg:true,focus:'Who holds decision authority in the group?',paste:`Source: DWO course deck, "Who controls Tata? A live governance puzzle" (citing Reuters, 25 and 28 Sep 2026; Tata Group investor information)
-- Tata Trusts hold 66% of Tata Sons equity and have nominee directors on the Tata Sons board.
-- The Trusts say key chairman decisions require support from a majority of their two board nominees.
-- The Tata Sons board reappointed N. Chandrasekaran as chairman and says the vote complied with Tata Sons' governance rules. The Trusts opposed the reappointment.
-- The Trusts also opposed a possible Tata Sons stock-market listing; the board has moved toward a possible listing amid RBI regulatory pressure.
-- Operating companies are independent legal entities; each operates under its own board.`}
-};
-function loadSample(k){const s=SAMPLES[k];$('#org').value=s.org;$('#ind').value=s.ind;$('#size').value=s.size;$('#hq').value=s.hq;$('#reg').checked=s.reg;$('#focus').value=s.focus;$('#paste').value=s.paste;$('#stat').textContent='Sample evidence loaded. Press Analyze.';}
-$('#sHul').addEventListener('click',()=>loadSample('hul'));$('#sTata').addEventListener('click',()=>loadSample('tata'));
-
-function ctxNow(){return{org:$('#org').value.trim(),ind:$('#ind').value.trim(),size:$('#size').value,hq:$('#hq').value.trim(),reg:$('#reg').checked,focus:$('#focus').value.trim()}}
-function docPack(){const ok=docs.filter(d=>d.state==='ok');const p=$('#paste').value.trim();const all=[...ok.map(d=>({name:d.name,text:d.text})),...(p?[{name:'Pasted excerpts',text:p}]:[])];const per=all.length?Math.floor(90000/all.length):0;let cut=false;
+const REG_RX=/bank|financ|insur|pharma|health|hospital|aviation|airline|utilit|energy|power|oil|gas|telecom|defen[cs]e|nuclear|government|public sector/i;
+function ctxNow(){const ind=$('#ind').value.trim();return{org:$('#org').value.trim(),ind,reg:REG_RX.test(ind)}}
+function docPack(){const all=docs.filter(d=>d.state==='ok').map(d=>({name:d.name,text:d.text}));const per=all.length?Math.floor(90000/all.length):0;let cut=false;
  for(const d of all){if(d.text.length>per){d.text=d.text.slice(0,per);cut=true}}return{docs:all,cut}}
 
-let ACCESS='';try{ACCESS=sessionStorage.getItem('oma-code')||''}catch(e){}
 async function api(path,payload){
- const r=await fetch('/api/'+path,{method:'POST',headers:{'content-type':'application/json',...(ACCESS?{'x-access-code':ACCESS}:{})},body:JSON.stringify(payload)});
+ const r=await fetch('/api/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});
  let j=null;try{j=await r.json()}catch(e){}
- if(r.status===401){$('#codeBox').hidden=false;$('#code').focus();throw new Error('This site needs an access code. Enter it and press Analyze again.')}
  if(!r.ok)throw new Error((j&&j.error)||`Server error ${r.status}${r.status===504?' (timed out: try fewer or shorter documents)':''}`);
  return j;
 }
-$('#code').addEventListener('change',e=>{ACCESS=e.target.value.trim();try{sessionStorage.setItem('oma-code',ACCESS)}catch(_){}});
 
 // indicators that still need public evidence: unrated, or rated without any documentary evidence
 function gapsOf(ext){const it=ext?.items||{};return [...CORE,'porter'].filter(k=>!rated(it[k])||itemLevel(it[k])<2)}
@@ -409,7 +377,7 @@ async function run(){
  const t0=Date.now();const tick=setInterval(()=>{const s=Math.round((Date.now()-t0)/1000);$('#clock').textContent=s+'s'},1000);
  try{
   const{docs:D,cut}=docPack();const web=[],queries=[],gaps=[];
-  if(!D.length)throw new Error('Upload at least one document or paste text excerpts first. The analysis uses only the evidence you provide.');
+  if(!D.length)throw new Error('Upload at least one document or add a link first. The analysis uses only the evidence you provide.');
   setStep(1);say(`Extracting evidence from ${D.length} document${D.length>1?'s':''}…`);
   const ext=await api('extract',{ctx:c,docs:D,web:[]});
   setStep(2);const dg=diagnose(ext,c);
@@ -468,8 +436,8 @@ function render(){const L=last;if(!L)return;const{c,ext,dg,recs}=L;const it=ext.
  h+=`<section class="band lims fw"><div class="wrap"><h2>Limits of this diagnosis</h2><div class="lg"><div><h3>Evidence gaps</h3><ul>${(ext.evidence_gaps||[]).map(g=>`<li>${esc(g)}</li>`).join('')||'<li>None reported.</li>'}</ul></div><div><h3>Evidence to collect next</h3><ul>${(recs?.next_evidence||[]).map(g=>`<li>${esc(g)}</li>`).join('')||'<li class="muted">—</li>'}</ul></div><div><h3>What the AI cannot determine</h3><ul><li>Informal power and who really decides</li><li>Undocumented workarounds and approval habits</li><li>Quality of day-to-day communication</li><li>Employee perceptions and morale</li><li>How often coordination actually fails</li></ul><p class="muted" style="font-size:14px">Secondary-data diagnosis is evidence-informed, not a substitute for internal investigation by a manager or consultant.</p></div></div>
  <div class="acts"><button type="button" class="btn" id="dl">Download report (.html)</button><button type="button" class="btn" id="cp">Copy summary</button><button type="button" class="btn" id="again">New analysis</button><span class="status" id="actMsg" aria-live="polite"></span></div></div></section>`;
  h+=`<section class="band meth"><div class="wrap"><h2>Method and scoring rules</h2>
- <details><summary>Pipeline</summary><p>1) The AI reads only the uploaded or pasted documents and rates 13 indicators against fixed anchors, quoting its evidence. 2) The server rejects any evidence item that does not name an uploaded document, checks that each quote appears in its document (otherwise it counts as AI inference), and clears any rating left without valid evidence. 3) Fixed rules in this page (not the AI) classify technology and environment and compute every fit check. 4) The AI writes recommendations from the computed diagnosis only. The same rules apply to every organization; only the evidence changes.</p></details>
- <details><summary>Expected design (1 organic – 5 mechanistic)</summary><div class="scroll"><table><tr><th>Contingency</th><th>Category → expected index</th></tr><tr><td>Perrow (variety &gt;3 = high; analyzability ≥3 = analyzable)</td><td>Routine 4.5 · Engineering 3.5 · Craft 2.5 · Non-routine 1.5</td></tr><tr><td>Uncertainty (complexity &gt;3 = complex; dynamism &gt;3 = unstable)</td><td>Simple–stable 4.5 · Complex–stable 3.5 · Simple–unstable 2.5 · Complex–unstable 1.5</td></tr><tr><td>Miles &amp; Snow</td><td>Defender 4.5 · Analyzer 3 · Prospector 1.5 · Reactor = FAIL (no consistent strategy)</td></tr><tr><td>Porter</td><td>Cost leadership 4 · Differentiation 2 (focus variants the same)</td></tr><tr><td>Context modifiers</td><td>+0.5 heavily regulated; +0.5 over 10,000 employees; +0.25 for 1,000–10,000 (larger and regulated firms need more formalization)</td></tr></table></div></details>
+ <details><summary>Pipeline</summary><p>1) The AI reads only the uploaded documents and added links and rates 13 indicators against fixed anchors, quoting its evidence. 2) The server rejects any evidence item that does not name an uploaded document, checks that each quote appears in its document (otherwise it counts as AI inference), and clears any rating left without valid evidence. 3) Fixed rules in this page (not the AI) classify technology and environment and compute every fit check. 4) The AI writes recommendations from the computed diagnosis only. The same rules apply to every organization; only the evidence changes.</p></details>
+ <details><summary>Expected design (1 organic – 5 mechanistic)</summary><div class="scroll"><table><tr><th>Contingency</th><th>Category → expected index</th></tr><tr><td>Perrow (variety &gt;3 = high; analyzability ≥3 = analyzable)</td><td>Routine 4.5 · Engineering 3.5 · Craft 2.5 · Non-routine 1.5</td></tr><tr><td>Uncertainty (complexity &gt;3 = complex; dynamism &gt;3 = unstable)</td><td>Simple–stable 4.5 · Complex–stable 3.5 · Simple–unstable 2.5 · Complex–unstable 1.5</td></tr><tr><td>Miles &amp; Snow</td><td>Defender 4.5 · Analyzer 3 · Prospector 1.5 · Reactor = FAIL (no consistent strategy)</td></tr><tr><td>Porter</td><td>Cost leadership 4 · Differentiation 2 (focus variants the same)</td></tr><tr><td>Context modifiers</td><td>+0.5 when the industry is heavily regulated (banking, insurance, pharma, healthcare, aviation, energy, telecom, defence, public sector: detected from the industry name). Regulated firms need more formalization.</td></tr></table></div></details>
  <details><summary>Status and score rules</summary><div class="scroll"><table><tr><th>Check</th><th>Rule</th></tr><tr><td>Design vs. contingency</td><td>gap = actual index − expected. |gap| ≤0.75 PASS, ≤1.5 PARTIAL, &gt;1.5 FAIL. Score = 5 − 1.5×|gap| (min 1).</td></tr><tr><td>Thompson coordination</td><td>Required ladder level: pooled 1.5, sequential 3, reciprocal 4.5. gap ≥ −0.5 PASS, ≥ −1.5 PARTIAL, else FAIL; ≥ +2.5 flags over-coordination.</td></tr><tr><td>Dimension consistency</td><td>Range of the four dimensions ≤1.5 PASS, ≤2.5 PARTIAL, &gt;2.5 FAIL.</td></tr><tr><td>Form vs. environment</td><td>Functional: stable environments. Divisional: complex or changing, several products. Geographic: diverse regional markets. Matrix: only complex and uncertain. Horizontal: high uncertainty. Network: unstable. Hybrid: complex or changing.</td></tr><tr><td>Framework score</td><td>Mean of its check scores (PASS 5, PARTIAL 3, FAIL 1 for categorical checks). Overall = equal-weight mean of the three frameworks.</td></tr><tr><td>Evidence sufficiency</td><td>Coverage = rated core indicators ÷ 12. Under 40% → INSUFFICIENT EVIDENCE, no overall rating; under 60% → provisional.</td></tr><tr><td>Confidence</td><td>Per indicator: High = 2+ documentary items (fact, company or third-party claim); Medium = 1; Low = AI inference only, or quotes not found verbatim in the source. A contradiction lowers it one level. Frameworks take their lowest indicator.</td></tr></table></div></details></div></section>`;
  R.innerHTML=h;
  $('#dl').addEventListener('click',download);$('#cp').addEventListener('click',copySum);$('#again').addEventListener('click',()=>{window.scrollTo({top:0,behavior:'smooth'});$('#org').focus()});

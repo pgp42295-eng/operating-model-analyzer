@@ -9,7 +9,7 @@ An organization-design diagnostic (DWO group project, Group 7, IIM Lucknow) buil
 
 ## How it works
 
-Documents only (current setting): the analysis uses only the documents you upload or paste. Web search is switched off in the interface; indicators the documents do not cover are shown as "insufficient evidence".
+Documents only (current setting): the analysis uses only the documents you upload and the links you add (each link is fetched by `/api/fetch-url`, which reads web pages and PDFs). Web search is switched off in the interface; indicators the documents do not cover are shown as "insufficient evidence".
 
 ```
 Browser                                   Vercel functions (/api)            Free service
@@ -32,7 +32,6 @@ fixed scoring rules (in index.html, not AI)
 4. **Vercel (Hobby plan, free):** sign up at https://vercel.com with GitHub → *Add New → Project* → import the repository → Framework preset **Other** → no build command.
 5. **Environment variables** (Project → Settings → Environment Variables):
    - `GEMINI_API_KEY` = your Gemini key
-   - `ACCESS_CODE` = any word (recommended so strangers cannot use up your free quota)
    - optional `GEMINI_MODEL` (default `gemini-flash-latest`; copy another model ID from AI Studio if you want)
 6. **Deploy** (or *Redeploy* after adding variables). Your site is at `https://<project>.vercel.app`.
 
