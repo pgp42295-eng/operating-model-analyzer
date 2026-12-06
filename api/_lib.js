@@ -8,7 +8,7 @@ const MAX_SEARCHES = Math.max(1, Math.min(20, parseInt(process.env.MAX_SEARCHES 
 // ---------- request helpers ----------
 export function guard(req, res) {
   if (req.method !== 'POST') { res.status(405).json({ error: 'Use POST' }); return false; }
-  if (!process.env.ANTHROPIC_API_KEY) { res.status(500).json({ error: 'Server is missing ANTHROPIC_API_KEY. Add it in Vercel > Settings > Environment Variables and redeploy.' }); return false; }
+  if (!process.env.GEMINI_API_KEY && !process.env.ANTHROPIC_API_KEY) { res.status(500).json({ error: 'Server has no AI key. Add GEMINI_API_KEY (free) in Vercel > Settings > Environment Variables and redeploy.' }); return false; }
   const code = process.env.ACCESS_CODE;
   if (code && req.headers['x-access-code'] !== code) { res.status(401).json({ error: 'Access code required.' }); return false; }
   return true;
@@ -45,6 +45,71 @@ export async function callClaude({ system, prompt, tools, max_tokens = 8000 }) {
   }
   return { content: all, stop: 'pause_limit' };
 }
+// ---------- provider-neutral text generation ----------
+// Free path: Google Gemini API free tier (GEMINI_API_KEY). Paid alternative: Anthropic (ANTHROPIC_API_KEY).
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
+export async function callLLM({ system, prompt, max_tokens = 8000 }) {
+  if (process.env.GEMINI_API_KEY) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`;
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: Math.max(max_tokens, 8192), responseMimeType: 'application/json' }
+      })
+    });
+    if (!r.ok) {
+      const t = await r.text();
+      const err = new Error(r.status === 429 ? 'Gemini free-tier limit reached. Wait a minute (or until tomorrow for the daily quota) and try again.' : `Gemini API ${r.status}: ${t.slice(0, 400)}`);
+      err.status = r.status === 429 ? 429 : 502; throw err;
+    }
+    const j = await r.json();
+    const parts = j.candidates?.[0]?.content?.parts || [];
+    const text = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
+    if (!text) throw new Error('Gemini returned no text' + (j.candidates?.[0]?.finishReason ? ' (' + j.candidates[0].finishReason + ')' : '') + '.');
+    return text;
+  }
+  const r = await callClaude({ system, prompt, max_tokens });
+  return textOf(r.content);
+}
+
+// ---------- free web research: Tavily search API ----------
+const QUERY_GROUPS = [
+  { keys: ['structural_form', 'hierarchy', 'centralization'], q: (o) => `${o} organisation structure business units leadership reporting lines` },
+  { keys: ['centralization', 'coordination'], q: (o) => `${o} decentralisation decision making local autonomy shared services operating model` },
+  { keys: ['coordination', 'interdependence', 'specialization'], q: (o) => `${o} cross-functional teams integration supply chain functions` },
+  { keys: ['formalization', 'analyzability', 'variety'], q: (o) => `${o} standard processes operations innovation digital transformation` },
+  { keys: ['miles_snow', 'porter'], q: (o) => `${o} strategy competitive advantage annual report` },
+  { keys: ['complexity', 'dynamism'], q: (o, ind) => `${o} ${ind} industry competition regulation market changes` }
+];
+export async function tavilyResearch(c, gaps) {
+  const groups = QUERY_GROUPS.filter(g => g.keys.some(k => gaps.includes(k)));
+  const queries = groups.map(g => g.q(c.org, c.ind || ''));
+  const results = await Promise.all(queries.map(async query => {
+    const r = await fetch('https://api.tavily.com/search', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + process.env.TAVILY_API_KEY },
+      body: JSON.stringify({ query, search_depth: 'advanced', chunks_per_source: 3, max_results: 5, include_answer: false, include_raw_content: false })
+    });
+    if (!r.ok) { const t = await r.text(); const err = new Error(`Tavily ${r.status}: ${t.slice(0, 300)}`); err.status = r.status === 429 || r.status === 432 ? 429 : 502; throw err; }
+    return (await r.json()).results || [];
+  }));
+  const byUrl = new Map();
+  for (const list of results) for (const x of list) {
+    if (!x?.url || !/^https?:\/\//i.test(x.url) || !x.content) continue;
+    const s = byUrl.get(x.url) || { url: x.url, title: x.title || '', page_age: x.published_date || '', quotes: [] };
+    for (const chunk of String(x.content).split(/\[\.\.\.\]|\u2026\s*\u2026/)) {
+      const q = chunk.replace(/\s+/g, ' ').trim().slice(0, 700);
+      if (q.length > 40 && !s.quotes.includes(q) && s.quotes.length < 4) s.quotes.push(q);
+    }
+    if (s.quotes.length) byUrl.set(x.url, s);
+  }
+  const sources = [...byUrl.values()].slice(0, 25).map((s, i) => ({ id: 'W' + (i + 1), ...s }));
+  return { sources, queries, resultsSeen: results.reduce((a, l) => a + l.length, 0) };
+}
+
 export const textOf = content => content.filter(b => b.type === 'text').map(b => b.text).join('');
 export function parseJSON(t) {
   const a = t.indexOf('{'), b = t.lastIndexOf('}');

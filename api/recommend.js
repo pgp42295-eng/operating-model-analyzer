@@ -1,4 +1,4 @@
-import { guard, body, fail, callClaude, recommendPrompt, parseJSON, textOf } from './_lib.js';
+import { guard, body, fail, callLLM, recommendPrompt, parseJSON } from './_lib.js';
 
 // POST { brief } -> { frameworks, options, next_evidence }
 export default async function handler(req, res) {
@@ -6,11 +6,11 @@ export default async function handler(req, res) {
   try {
     const { brief } = body(req);
     if (!brief) return res.status(400).json({ error: 'brief is required' });
-    const r = await callClaude({
+    const text = await callLLM({
       system: 'You write organization-design recommendations from a supplied diagnosis only. Output JSON only.',
       prompt: recommendPrompt(brief),
       max_tokens: 6000
     });
-    res.status(200).json(parseJSON(textOf(r.content)));
+    res.status(200).json(parseJSON(text));
   } catch (e) { fail(res, e); }
 }
