@@ -11,19 +11,19 @@ An organization-design diagnostic (DWO group project, Group 7, IIM Lucknow) buil
 
 Three prescribed frameworks form the engine:
 
-- **A · Structural Dimensions** SD1–SD7 (formalization, specialization, hierarchy, complexity, centralization, grouping, linkage); Mechanistic–Organic Index from SD1, SD2, SD3, SD5 when at least three are rated.
+- **A · Structural Dimensions** SD1–SD7 scored 1–3; Mechanistic–Organic Index = mean of SD1, SD2, SD3, SD5 (≥3 rated): 1.0–1.6 Organic, 1.7–2.3 Mixed, 2.4–3.0 Mechanistic.
 - **B · Environmental Uncertainty** EU1–EU6 (complexity, dynamism, financial resources, overall uncertainty 2×2, observed responses, sub-environments per segment).
 - **C · Thompson's Interdependence** TI1–TI6 (units, pair type, required vs. observed coordination with gap = TI3 − TI4, grouping alignment, failure signals).
 
 Pipeline:
 1. The browser reads uploaded PDFs/Word/text (with page markers) and links (fetched by `/api/fetch-url`).
 2. `/api/extract` asks the model for verbatim, page-referenced evidence per indicator. The server rejects evidence that does not cite a supplied source, downgrades non-verbatim quotes to inference, finds the page automatically and builds the **Evidence Register** (E1, E2 …).
-3. `engine.js` (plain code, no AI) applies rules **R0–R8**, computes confidence and classifies every finding as Fit, Misfit, Gap, Tension or Evidence Needed (Confirmed / Tentative / Possible).
+3. `engine.js` (plain code, no AI) applies rules **R0–R8** (Appendix C), computes confidence and classifies every finding as Fit, Misfit, Gap, Tension or Evidence needed (Confirmed / Tentative / possible gap).
 4. `/api/recommend` writes at least two design alternatives per major finding; problem, evidence, framework and rule come from the diagnosis.
 
 **Confidence:** High = two independent sources incl. Tier 1 or Tier 3; Medium = one credible source; Low = inference or Tier 4 only; missing = Insufficient Evidence. Conflicts are retained and lower confidence one level.
 
-**Rules R0–R8 are provisional** until replaced with Appendix C of the mid-term report: edit the CONFIG section at the top of `engine.js` (thresholds, cell expectations, rule text). The validation tests in the same file and the page's *Validation mode* re-check the rules.
+**Rules follow the mid-term report:** Appendix A scales (1–3), MOI bands, Appendix B decision tree (in the extraction prompt), Appendix C rules R0–R8, Appendix D option sets and Section 5 confidence are in the CONFIG section of `engine.js`. Two choices the report leaves open are documented there and on the Method panel: the middle categories of EU1/EU2 sit on the lower side of the 2×2 (`MIDDLE_COUNTS_AS_HIGH`), and how TI6 adjusts confidence.
 
 ## Deploy for free (about 10 minutes, no credit card)
 

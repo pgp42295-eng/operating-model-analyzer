@@ -1,350 +1,410 @@
 /* Operating Model Analyzer – fixed diagnostic engine (Model 1)
  *
- * Everything that scores or diagnoses lives here, as plain code. The language model only
- * extracts evidence and writes explanations; it never sees or changes these rules.
- *
- * RULES R0–R8, THRESHOLDS and INDICATOR ANCHORS below are marked PROVISIONAL: they follow
- * Daft & Uppal, Organization Theory and Design (2nd ed.) and must be replaced by the exact
- * wording of Appendix C of the group's mid-term report. Edit only the CONFIG section.
+ * Implements the group's mid-term report: Appendix A (indicator criteria, 3-level scales),
+ * Appendix B (TI2 decision tree, applied during extraction), Appendix C (rules R0–R8),
+ * Appendix D (option sets) and Section 5 (source tiers and confidence).
+ * The language model only extracts and quotes evidence and writes explanations; everything
+ * that scores or diagnoses is plain code in this file.
  */
 (function (root) {
   'use strict';
 
-  // ======================= CONFIG (replace with Appendix C) =======================
-  const PROVISIONAL = true;
-
-  const TH = {
-    high: 3,            // a 1–5 rating above this counts as "high" (complex / unstable)
-    moiMech: 3.5,       // MOI at or above = mechanistic
-    moiOrg: 2.5,        // MOI at or below = organic
-    fitGap: 0.75,       // |MOI − expected| ≤ this → Fit
-    tensionGap: 1.5,    // ≤ this → Tension, above → Misfit
-    coordMajor: 1.5,    // coordination gap above this → Misfit, (0, this] → Gap
-    overCoord: -2.5,    // gap at or below this → Tension (over-coordination cost)
-    sdRange: 2.5,       // range of SD1/SD2/SD3/SD5 above this → Tension
-    respShort: 1,       // EU5 more than this below expected → Gap
-    linkageLow: 2,      // SD7 at or below this in a complex environment → Gap
-    minMoiInputs: 3     // MOI needs at least this many of SD1, SD2, SD3, SD5
+  // ======================= CONFIG (mid-term report) =======================
+  const SCALE = {
+    SD1: ['Low', 'Medium', 'High'],
+    SD2: ['Low', 'Medium', 'High'],
+    SD3: ['Flat (≤3 layers)', 'Moderate (4–5 layers)', 'Tall (≥6 layers)'],
+    SD4: ['Low', 'Medium', 'High'],
+    SD5: ['Decentralized', 'Mixed / tiered', 'Centralized'],
+    SD7: ['Rung 1: none / information systems', 'Rung 2: liaison roles / task forces', 'Rung 3: integrators / teams / relational'],
+    EU1: ['Simple (≤3 sectors)', 'Moderate (4–5 sectors)', 'Complex (≥6 dissimilar sectors)'],
+    EU2: ['Stable', 'Moderately unstable', 'Unstable'],
+    EU3: ['Abundant', 'Adequate', 'Scarce'],
+    EU5: ['None', 'Few', 'Many'],
+    TI4: ['Standardization (1)', 'Planning (2)', 'Mutual adjustment (3)']
   };
+  const ANCHORS = { // Appendix A
+    SD1: ['Few written rules beyond legal minimum; broad role descriptions', 'Core processes documented; some certified systems', 'Most activities governed by written procedures, manuals and certified systems'],
+    SD2: ['Broad, multi-role jobs; team-based titles', 'Mix of broad and narrow roles', 'Narrow, single-task roles; many distinct functions'],
+    SD3: ['≤3 visible management layers below CEO', '4–5 layers', '≥6 layers'],
+    SD4: ['Few units, one country, few sites', 'Several units or regions', 'Many units, many countries and sites'],
+    SD5: ['Decided at unit or local level', 'Shared or tiered approval', 'Reserved for headquarters or board'],
+    SD7: ['None or information systems only (rung 1)', 'Liaison roles or task forces (rung 2)', 'Integrators, cross-functional teams or relational coordination (rung 3)'],
+    EU1: ['≤3 similar material sectors', '4–5 sectors or moderate dissimilarity', '≥6 dissimilar sectors'],
+    EU2: ['Change slow and predictable', 'Periodic or partially predictable change', 'Frequent, unpredictable change'],
+    EU3: ['Abundant', 'Adequate', 'Scarce (raises EU4 by one notch)'],
+    EU5: ['None evidenced', 'Few boundary-spanning, integrating or planning units', 'Many'],
+    TI4: ['Rules, standardization (level 1)', 'Plans, schedules, scheduled meetings, task forces (level 2)', 'Mutual adjustment: integrators, teams, relational coordination (level 3)']
+  };
+  // MOI bands (Appendix A): 1.0–1.6 Organic; 1.7–2.3 Mixed; 2.4–3.0 Mechanistic. Needs ≥3 of SD1, SD2, SD3, SD5.
+  const MOI = { organicMax: 1.6, mechMin: 2.4, minInputs: 3 };
+  // 2×2 placement of the middle category. The report's 2×2 is Simple/Complex × Stable/Unstable; it does not
+  // say where "Moderate" / "Moderately unstable" falls. Default: with the lower side, flagged for human judgement.
+  const MIDDLE_COUNTS_AS_HIGH = false;
+  const UNC = ['Low', 'Low-moderate', 'High-moderate', 'High']; // order used by EU3's "one notch"
   const CELL = {
-    1: { name: 'Simple–stable', unc: 'Low uncertainty', expMoi: 4.5, expResp: 1.5, design: 'Mechanistic structure, few departments, no integrating roles, current-operations orientation' },
-    2: { name: 'Complex–stable', unc: 'Low-moderate uncertainty', expMoi: 3.5, expResp: 2.5, design: 'Mechanistic structure, many departments, few integrating roles, some planning' },
-    3: { name: 'Simple–unstable', unc: 'High-moderate uncertainty', expMoi: 2.5, expResp: 3.5, design: 'Organic structure, few departments, few integrating roles, planning orientation' },
-    4: { name: 'Complex–unstable', unc: 'High uncertainty', expMoi: 1.5, expResp: 4.5, design: 'Organic structure, many departments, many integrating roles, extensive planning and forecasting' }
+    'Low': { name: 'Simple–stable', design: 'Mechanistic design, few departments, no integrators' },
+    'Low-moderate': { name: 'Complex–stable', design: 'Mechanistic design, many departments, some boundary spanning' },
+    'High-moderate': { name: 'Simple–unstable', design: 'Organic, decentralized design with much boundary spanning and fast response' },
+    'High': { name: 'Complex–unstable', design: 'Organic design with many differentiated departments, many integrating roles and extensive planning' }
   };
-  const REQ_COORD = { pooled: 1.5, sequential: 3, reciprocal: 4.5 };
-  const REQ_MECH = {
-    pooled: 'standardization: rules, procedures, shared standards',
-    sequential: 'plans, schedules and feedback; clear handoff ownership',
-    reciprocal: 'mutual adjustment: cross-functional teams, integrators, co-location'
-  };
+  const TI3_OF = { pooled: 1, sequential: 2, reciprocal: 3 }; // slide 29 table
+  const TI3_NAME = { 1: 'Standardization', 2: 'Planning', 3: 'Mutual adjustment' };
+  const ENV_SECTORS = ['industry', 'raw materials', 'market', 'human resources', 'international', 'government', 'natural', 'sociocultural', 'economic conditions', 'technology', 'financial resources'];
 
-  const RULES = [
-    { id: 'R0', name: 'Evidence gate', fw: 'All', text: 'A rule runs only when its decisive indicators have evidence. Otherwise its result is "Diagnosis Not Possible" (Evidence Needed). Missing evidence is never scored as Low.' },
-    { id: 'R1', name: 'Environmental uncertainty classification', fw: 'B', text: 'EU1 complexity and EU2 dynamism above ' + TH.high + ' are "high". Cell 1 simple–stable, 2 complex–stable, 3 simple–unstable, 4 complex–unstable (EU4). EU3 ≥ 4 is flagged as resource dependence.' },
-    { id: 'R2', name: 'Structure–environment fit', fw: 'A × B', text: 'Compare the Mechanistic–Organic Index (SD1, SD2, SD3, SD5) with the cell\'s expected index (4.5 / 3.5 / 2.5 / 1.5). |gap| ≤ ' + TH.fitGap + ' Fit, ≤ ' + TH.tensionGap + ' Tension, above Misfit.' },
-    { id: 'R3', name: 'Uncertainty responses and integration', fw: 'B × A', text: 'EU5 observed responses more than ' + TH.respShort + ' below the cell\'s expected level (1.5 / 2.5 / 3.5 / 4.5) → Gap. In a complex environment (EU1 high), SD7 linkage ≤ ' + TH.linkageLow + ' → Gap (integration).' },
-    { id: 'R4', name: 'Coordination gap', fw: 'C', text: 'For each unit pair, gap = TI3 required (pooled 1.5, sequential 3, reciprocal 4.5) − TI4 observed. Gap ≤ 0 Fit; 0 < gap ≤ ' + TH.coordMajor + ' Gap; above Misfit; gap ≤ ' + TH.overCoord + ' Tension (over-coordination).' },
-    { id: 'R5', name: 'Grouping alignment', fw: 'C × A', text: 'Reciprocal pairs should sit in the same grouping (TI5). Not grouped with a positive gap → Misfit; not grouped but gap ≤ 0 → Tension (held together by linkage). External partners: grouping not applicable.' },
-    { id: 'R6', name: 'Failure signals', fw: 'C', text: 'Coordination failure signals (TI6) on a pair rated Fit → Tension (evidence conflicts; verify). Signals on a pair with a gap confirm it.' },
-    { id: 'R7', name: 'Structural consistency', fw: 'A', text: 'Range of SD1, SD2, SD3, SD5 above ' + TH.sdRange + ' → Tension (dimensions point to different designs), unless a hybrid structure explains it.' },
-    { id: 'R8', name: 'Sub-environment differentiation', fw: 'B × A', text: 'If segments (EU6) fall in different cells, the structure should differentiate them (divisional, geographic, matrix or hybrid grouping). A single functional structure → Misfit.' }
+  const RULES = [ // Appendix C
+    { id: 'R0', cond: 'Any decisive indicator Insufficient evidence', out: 'Rule not run; "Additional evidence needed"' },
+    { id: 'R1', cond: 'EU4 High or High–moderate AND Mechanistic–Organic Index Mechanistic (outside compliance-driven activities)', out: 'Misfit: structure–environment' },
+    { id: 'R2', cond: 'EU4 Low AND Index Organic', out: 'Tension: possible efficiency loss (flag, not misfit)' },
+    { id: 'R3', cond: 'Coordination gap (TI3 − TI4) ≥ +1 for a key pair', out: 'Gap: under-coordination (Misfit if gap = +2 at Medium or higher confidence)' },
+    { id: 'R4', cond: 'Coordination gap ≤ −1', out: 'Possible over-coordination' },
+    { id: 'R5', cond: 'EU1 Complex AND SD4 High AND (EU5 or SD7) shows few or no integrating roles', out: 'Gap: differentiation–integration' },
+    { id: 'R6', cond: 'SD5 Centralized for market-facing decisions AND SD6 geographic or divisional AND stated strategy of local responsiveness', out: 'Misfit: authority–grouping' },
+    { id: 'R7', cond: 'TI5 Split for a reciprocal pair', out: 'Misfit: grouping–interdependence' },
+    { id: 'R8', cond: 'EU6 Varied, OR compliance-driven formalization co-exists with High dynamism', out: 'Tension: competing design requirements' }
   ];
+  const OPTION_SETS = { // Appendix D
+    R1: ['Push selected decisions down via delegation thresholds', 'Reduce formalization for adaptive activities only', 'Add boundary-spanning and planning or forecasting roles', 'Separate exploratory units from reliable core (Session 8)'],
+    R2: ['Standardize stable processes', 'Add rules and shared services', 'Consolidate duplicated functions'],
+    R3: ['Climb the ladder: task forces → full-time integrators → cross-functional teams → relational coordination', 'Regroup reciprocal units under one line', 'Selective matrix'],
+    R4: ['Remove redundant forums', 'Replace teams with rules for pooled units'],
+    R5: ['Integrator roles', 'Cross-unit councils', 'Shared incentives'],
+    R6: ['Decision-rights charter', 'Tiered approval', 'Move market-facing decisions to divisions'],
+    R8: ['Hybrid design by segment', 'Ambidextrous separation with senior-team integration']
+  };
+  OPTION_SETS.R7 = OPTION_SETS.R3;
+  const RULE_FW = { R0: 'All', R1: 'A × B', R2: 'A × B', R3: 'C', R4: 'C', R5: 'B × A', R6: 'A', R7: 'C × A', R8: 'B × A' };
 
   const INDICATORS = {
-    SD1: { fw: 'A', name: 'Formalization', kind: 'rating', a1: 'Few written rules; high discretion', a5: 'Extensive written procedures, manuals, standard processes' },
-    SD2: { fw: 'A', name: 'Specialization', kind: 'rating', a1: 'Broad, overlapping roles', a5: 'Narrow, specialized roles and specialist departments' },
-    SD3: { fw: 'A', name: 'Hierarchy of authority', kind: 'rating', a1: 'Flat; few levels; wide spans', a5: 'Tall; many levels; layered approvals' },
-    SD4: { fw: 'A', name: 'Complexity', kind: 'rating', a1: 'Few units, levels and locations', a5: 'Many departments, levels and locations' },
-    SD5: { fw: 'A', name: 'Centralization', kind: 'rating', a1: 'Key decisions delegated to units', a5: 'Key decisions held at the top / HQ' },
-    SD6: { fw: 'A', name: 'Grouping', kind: 'cat', values: ['functional', 'divisional', 'geographic', 'matrix', 'horizontal', 'network', 'hybrid'] },
-    SD7: { fw: 'A', name: 'Linkage (horizontal)', kind: 'rating', a1: 'Information systems / rules only', a5: 'Permanent cross-functional teams' },
-    EU1: { fw: 'B', name: 'Environmental complexity', kind: 'rating', a1: 'Few, similar external elements', a5: 'Many, dissimilar external elements' },
-    EU2: { fw: 'B', name: 'Environmental dynamism', kind: 'rating', a1: 'Stable, predictable', a5: 'Rapid, unpredictable change' },
-    EU3: { fw: 'B', name: 'Financial resources', kind: 'rating', a1: 'Abundant / self-funded', a5: 'Scarce or highly dependent on outside funders' },
-    EU4: { fw: 'B', name: 'Overall uncertainty', kind: 'derived' },
-    EU5: { fw: 'B', name: 'Observed responses', kind: 'rating', a1: 'No buffering, boundary spanning or planning', a5: 'Extensive buffering, boundary spanning, integrating roles, forecasting' },
-    EU6: { fw: 'B', name: 'Sub-environments', kind: 'list' },
-    TI1: { fw: 'C', name: 'Unit mapping', kind: 'list' },
-    TI2: { fw: 'C', name: 'Interdependence type', kind: 'pair' },
-    TI3: { fw: 'C', name: 'Required coordination', kind: 'derived' },
-    TI4: { fw: 'C', name: 'Observed coordination', kind: 'pair', a1: 'Rules / information systems', a5: 'Teams, integrators, co-location' },
-    TI5: { fw: 'C', name: 'Grouping alignment', kind: 'pair' },
-    TI6: { fw: 'C', name: 'Failure signals', kind: 'pair' }
+    SD1: { fw: 'A', name: 'Formalization' }, SD2: { fw: 'A', name: 'Specialization' }, SD3: { fw: 'A', name: 'Hierarchy of authority' },
+    SD4: { fw: 'A', name: 'Complexity' }, SD5: { fw: 'A', name: 'Centralization' }, SD6: { fw: 'A', name: 'Departmental grouping' }, SD7: { fw: 'A', name: 'Vertical and horizontal linkage' },
+    EU1: { fw: 'B', name: 'Environmental complexity' }, EU2: { fw: 'B', name: 'Environmental dynamism' }, EU3: { fw: 'B', name: 'Financial-resource conditions' },
+    EU4: { fw: 'B', name: 'Uncertainty classification' }, EU5: { fw: 'B', name: 'Organizational responses observed' }, EU6: { fw: 'B', name: 'Sub-environment variation' },
+    TI1: { fw: 'C', name: 'Unit map and core workflow' }, TI2: { fw: 'C', name: 'Interdependence type' }, TI3: { fw: 'C', name: 'Required coordination' },
+    TI4: { fw: 'C', name: 'Observed coordination' }, TI5: { fw: 'C', name: 'Grouping–interdependence alignment' }, TI6: { fw: 'C', name: 'Coordination-failure signals' },
+    STRAT: { fw: 'A', name: 'Stated strategy of local responsiveness' }
   };
+  const RATED = ['SD1', 'SD2', 'SD3', 'SD4', 'SD5', 'SD7', 'EU1', 'EU2', 'EU3', 'EU5'];
+  const SD6_VALUES = ['functional', 'divisional', 'geographic', 'matrix', 'virtual network', 'holacracy', 'hybrid'];
   const FRAMEWORKS = { A: 'Structural Dimensions', B: 'Environmental Uncertainty', C: "Thompson's Interdependence" };
-  // indicators counted for evidence coverage (derived and optional ones excluded)
-  const COVERAGE = ['SD1', 'SD2', 'SD3', 'SD4', 'SD5', 'SD6', 'SD7', 'EU1', 'EU2', 'EU3', 'EU5', 'TI1', 'TI2', 'TI4', 'TI5'];
+  const COVERAGE = ['SD1', 'SD2', 'SD3', 'SD4', 'SD5', 'SD6', 'SD7', 'EU1', 'EU2', 'EU3', 'EU5', 'EU6', 'TI1', 'TI2', 'TI4', 'TI5'];
 
-  const SOURCE_TYPES = [
-    ['annual_report', 'Annual report', 1], ['governance_report', 'Corporate governance report', 1], ['regulatory_filing', 'Regulatory filing', 1],
-    ['investor_presentation', 'Investor presentation', 2], ['earnings_call', 'Earnings-call transcript', 2], ['press_release', 'Press release', 2], ['company_website', 'Company website', 2],
-    ['industry_report', 'Industry / analyst report', 3], ['news', 'News article', 3], ['case_study', 'Case study / academic', 3],
+  const SOURCE_TYPES = [ // Section 5 tiers
+    ['annual_report', 'Annual report', 1], ['governance_report', 'Corporate governance report', 1], ['regulatory_filing', 'Regulatory filing', 1], ['remuneration_report', 'Remuneration report', 1],
+    ['investor_presentation', 'Investor presentation', 2], ['earnings_call', 'Earnings-call transcript', 2], ['press_release', 'Press release', 2], ['company_website', 'Company website / policy', 2], ['esg_report', 'ESG / sustainability report', 2], ['job_posting', 'Job posting', 2],
+    ['industry_report', 'Industry / analyst report', 3], ['news', 'Credible news', 3], ['case_study', 'Teaching case / academic', 3], ['interview', 'Published executive interview', 3],
     ['employee_reviews', 'Employee reviews', 4], ['other', 'Other', 3]
   ];
-  const TIER_NAME = { 1: 'Tier 1 · regulated / audited', 2: 'Tier 2 · company-authored', 3: 'Tier 3 · independent', 4: 'Tier 4 · employee reviews (corroboration only)' };
+  const TIER_NAME = { 1: 'Tier 1 · regulated or audited disclosure', 2: 'Tier 2 · company-authored, unaudited', 3: 'Tier 3 · independent third party', 4: 'Tier 4 · crowd-sourced (corroboration only)' };
+  const REGULATED_RX = /bank|financ|insur|pharma|health|hospital|aviation|airline|aerospace|utilit|energy|power|oil|gas|nuclear|chemical|telecom|defen[cs]e|government|public sector|mining|food safety/i;
+  const SERVICE_RX = /service|consult|bank|insur|hospital|health|education|retail|hotel|hospitality|software|it services|telecom|airline|logistics/i;
+  const LOCAL_RX = /local|regional|many indias|market[- ]specific|responsive|customi[sz]|glocal|decentrali|country[- ]level/i;
+  const STALE_YEARS = 3;
   // ===================== END CONFIG =====================
 
-  const num = v => typeof v === 'number' && isFinite(v) && v >= 1 && v <= 5;
+  const LEVELS = ['Insufficient evidence', 'Low', 'Medium', 'High'];
+  const lvl = s => Math.max(0, LEVELS.indexOf(s));
+  const minConf = arr => arr.length ? LEVELS[Math.min(...arr.map(lvl))] : 'Insufficient evidence';
   const r1 = x => Math.round(x * 10) / 10;
-  const LEVELS = ['Insufficient Evidence', 'Low', 'Medium', 'High'];
-  const lvlOf = s => Math.max(0, LEVELS.indexOf(s));
+  const ok3 = v => v === 1 || v === 2 || v === 3;
+  const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 
   function guessType(name) {
     const n = String(name || '').toLowerCase();
-    if (/annual|integrated report|\bar\b|10-?k|20-?f/.test(n)) return 'annual_report';
     if (/governance/.test(n)) return 'governance_report';
-    if (/sebi|filing|prospectus|drhp/.test(n)) return 'regulatory_filing';
-    if (/investor|presentation|deck/.test(n)) return 'investor_presentation';
+    if (/remuneration/.test(n)) return 'remuneration_report';
+    if (/annual|integrated report|10-?k|20-?f/.test(n)) return 'annual_report';
+    if (/sebi|filing|prospectus|drhp|bse|nse/.test(n)) return 'regulatory_filing';
     if (/transcript|earnings|concall|con-call/.test(n)) return 'earnings_call';
+    if (/investor|presentation|deck/.test(n)) return 'investor_presentation';
+    if (/sustainab|esg|brsr/.test(n)) return 'esg_report';
     if (/press|release|newsroom/.test(n)) return 'press_release';
+    if (/career|job|naukri|linkedin\.com\/jobs/.test(n)) return 'job_posting';
     if (/glassdoor|ambitionbox|indeed|review/.test(n)) return 'employee_reviews';
-    if (/industry|analyst|mckinsey|bcg|deloitte|kpmg|ey\.com|pwc|ibef/.test(n)) return 'industry_report';
-    if (/reuters|economictimes|livemint|business-?standard|businesstoday|moneycontrol|bloomberg|ft\.com|news/.test(n)) return 'news';
+    if (/case|hbr|harvard|slides|session/.test(n)) return 'case_study';
+    if (/industry|analyst|mckinsey|bcg|deloitte|kpmg|pwc|ibef|crisil|icra/.test(n)) return 'industry_report';
+    if (/reuters|economictimes|livemint|business-?standard|businesstoday|moneycontrol|bloomberg|ft\.com|thehindu|news/.test(n)) return 'news';
     return 'other';
   }
-  const tierOfType = t => (SOURCE_TYPES.find(x => x[0] === t) || [, , 3])[2];
+  const tierOfType = t => (SOURCE_TYPES.find(x => x[0] === t) || [0, 0, 3])[2];
 
-  // ---------- confidence (as specified) ----------
-  // High: ≥2 independent credible sources incl. Tier 1 or Tier 3. Medium: ≥1 credible source.
-  // Low: only inference or Tier 4. Insufficient Evidence: nothing. Conflict lowers one level.
-  function confidence(evIds, reg, tiers, conflict) {
+  // ---------- confidence (Section 5) ----------
+  // High: two or more independent sources, at least one from Tier 1 or 3. Medium: one credible source, or consistent
+  // company claims. Low: inference or Tier 4 only. Missing: Insufficient evidence (never Low).
+  // Claims about practices cannot by themselves produce High. Conflict lowers one level.
+  function confidence(evIds, reg, tiers, opts) {
+    opts = opts || {};
     const items = (evIds || []).map(id => reg[id]).filter(Boolean);
-    if (!items.length) return 'Insufficient Evidence';
-    const cred = items.filter(e => e.classification !== 'inference' && e.verbatim !== false && (tiers[e.source] || 3) <= 3);
+    if (!items.length) return 'Insufficient evidence';
+    const t = e => tiers[e.source] || 3;
+    const cred = items.filter(e => e.classification !== 'inference' && e.verbatim !== false && t(e) <= 3);
     const srcs = new Set(cred.map(e => e.source));
-    let l = srcs.size >= 2 && cred.some(e => [1, 3].includes(tiers[e.source] || 3)) ? 3 : cred.length ? 2 : 1;
-    if (conflict && String(conflict).trim()) l = Math.max(1, l - 1);
+    let l;
+    if (srcs.size >= 2 && cred.some(e => t(e) === 1 || t(e) === 3)) l = 3; else if (cred.length) l = 2; else l = 1;
+    if (l === 3 && cred.every(e => e.classification === 'company_claim')) l = 2;           // claims alone never High
+    if (opts.capMedium && l === 3 && !cred.some(e => e.classification === 'third_party_claim' || t(e) === 3)) l = 2; // TI2 cap
+    if (opts.conflict && String(opts.conflict).trim()) l = Math.max(1, l - 1);
     return LEVELS[l];
   }
-  const minConf = arr => LEVELS[Math.min(...arr.map(lvlOf))];
 
-  function cellOf(c, d) {
-    if (!num(c) || !num(d)) return null;
-    const cx = c > TH.high, un = d > TH.high;
-    return un ? (cx ? 4 : 3) : (cx ? 2 : 1);
+  function bandMoi(m) { return m === null ? 'Not computable' : m <= MOI.organicMax ? 'Organic' : m >= MOI.mechMin ? 'Mechanistic' : 'Mixed'; }
+  function hiC(v) { return v === 3 || (MIDDLE_COUNTS_AS_HIGH && v === 2); }
+  function cellOf(eu1, eu2, eu3) {
+    if (!ok3(eu1) || !ok3(eu2)) return null;
+    const cx = hiC(eu1), un = hiC(eu2);
+    let i = un ? (cx ? 3 : 2) : (cx ? 1 : 0);
+    if (eu3 === 3) i = Math.min(3, i + 1); // Scarce raises EU4 one notch
+    return UNC[i];
   }
+  function sectorBand(n) { return n >= 6 ? 3 : n >= 4 ? 2 : n >= 1 ? 1 : null; }
+  function layerBand(n) { return n >= 6 ? 3 : n >= 4 ? 2 : n >= 1 ? 1 : null; }
 
   // ---------- main diagnosis ----------
   function diagnose(pack, sources, ctx) {
-    pack = pack || {};
+    pack = pack || {}; ctx = ctx || {};
     const reg = {}; (pack.register || []).forEach(e => { reg[e.id] = e; });
     const tiers = {}; (sources || []).forEach(s => { tiers[s.id] = Number(s.tier) || tierOfType(s.type); });
-    const ind = pack.ind || {};
-    const I = {}; // computed indicator view
-    for (const code of Object.keys(INDICATORS)) {
-      const x = ind[code];
-      if (!x || INDICATORS[code].kind === 'derived' || INDICATORS[code].kind === 'list' || INDICATORS[code].kind === 'pair') continue;
-      const has = INDICATORS[code].kind === 'rating' ? num(x.value) : !!(x.value && INDICATORS[code].values.includes(x.value));
-      I[code] = { value: has ? x.value : null, ev: x.ev || [], conflict: x.conflict || '', rationale: x.rationale || '', missing: x.missing || '', parts: x.parts || [],
-        conf: has ? confidence(x.ev, reg, tiers, x.conflict) : 'Insufficient Evidence' };
-    }
-    for (const code of Object.keys(INDICATORS)) if (!I[code] && ['rating', 'cat'].includes(INDICATORS[code].kind)) I[code] = { value: null, ev: [], conflict: '', conf: 'Insufficient Evidence', parts: [] };
-    const v = c => I[c] && I[c].value !== null ? I[c].value : null;
-    const has = c => v(c) !== null;
+    const C = (ev, conflict, capMedium) => confidence(ev, reg, tiers, { conflict, capMedium });
+    const P = pack.ind || {};
+    const I = {};
+    const mk = (code, value, ev, extra) => { const x = P[code] || {}; const has = value !== null && value !== undefined; I[code] = Object.assign({ value: has ? value : null, ev: ev || [], conflict: x.conflict || '', rationale: x.rationale || '', missing: x.missing || '', conf: has ? C(ev, x.conflict) : 'Insufficient evidence' }, extra || {}); };
+
+    for (const c of RATED) { const x = P[c] || {}; mk(c, ok3(x.value) ? x.value : null, x.ev || []); }
+    // EU1 from the 11-sector checklist when sectors are listed (Appendix F.2: "ticked and counted")
+    const sectors = (P.EU1 && Array.isArray(P.EU1.sectors)) ? P.EU1.sectors.filter(s => s && s.ev && s.ev.length) : [];
+    if (sectors.length) { const b = sectorBand(sectors.length); const ev = [...new Set(sectors.flatMap(s => s.ev))]; mk('EU1', b, ev, { sectors, derivedFrom: `${sectors.length} material sector${sectors.length > 1 ? 's' : ''} evidenced` }); }
+    // SD3 from counted layers when given (Appendix A: ≤3 / 4–5 / ≥6)
+    if (P.SD3 && typeof P.SD3.layers === 'number' && P.SD3.layers > 0 && (P.SD3.ev || []).length) mk('SD3', layerBand(P.SD3.layers), P.SD3.ev, { derivedFrom: `${P.SD3.layers} layers below CEO` });
+    // SD6 category
+    { const x = P.SD6 || {}; const v = SD6_VALUES.includes(x.value) ? x.value : null; mk('SD6', v, x.ev || [], { parts: (x.parts || []).filter(p => p && p.part) }); }
+    // SD5 per decision type (market-facing flag)
+    const decisions = ((P.SD5 && P.SD5.decisions) || []).filter(d => d && ok3(d.value) && (d.ev || []).length).map(d => ({ decision: d.decision, value: d.value, market: !!d.market_facing, ev: d.ev, conf: C(d.ev, d.conflict) }));
+    I.SD5.decisions = decisions;
+    // EU5 responses list
+    I.EU5.responses = (P.EU5 && P.EU5.responses) || [];
+    // stated strategy of local responsiveness: extracted evidence, or the user's stated strategy (context form)
+    { const x = P.STRAT || {}; let v = typeof x.value === 'boolean' ? x.value : null; let ev = x.ev || []; let from = '';
+      if (v === null && ctx.strategy) { v = LOCAL_RX.test(ctx.strategy); from = 'Company Context Form (stated strategy)'; }
+      I.STRAT = { value: v, ev, conflict: x.conflict || '', conf: v === null ? 'Insufficient evidence' : ev.length ? C(ev, x.conflict) : 'Medium', from, rationale: x.rationale || '' }; }
+
+    // context modifiers (A.5)
+    const compliance = REGULATED_RX.test([ctx.ind, ctx.model].join(' '));
+    const service = SERVICE_RX.test([ctx.ind, ctx.model].join(' '));
+    const sd1Compliance = compliance && I.SD1.value === 3;
 
     // MOI
-    const moiIn = ['SD1', 'SD2', 'SD3', 'SD5'].filter(has);
-    const moi = moiIn.length >= TH.minMoiInputs ? r1(moiIn.reduce((a, c) => a + v(c), 0) / moiIn.length) : null;
-    const moiLabel = moi === null ? 'Not computable' : moi >= TH.moiMech ? 'Mechanistic' : moi <= TH.moiOrg ? 'Organic' : 'Mixed';
-    const moiConf = moi === null ? 'Insufficient Evidence' : minConf(moiIn.map(c => I[c].conf));
+    const moiIn = ['SD1', 'SD2', 'SD3', 'SD5'].filter(c => I[c].value !== null);
+    const moi = moiIn.length >= MOI.minInputs ? r1(moiIn.reduce((a, c) => a + I[c].value, 0) / moiIn.length) : null;
+    const moiLabel = bandMoi(moi);
+    const moiConf = moi === null ? 'Insufficient evidence' : minConf(moiIn.map(c => I[c].conf));
+    // MOI outside compliance-driven activities (for R1)
+    const moiNc = sd1Compliance ? (() => { const k = ['SD2', 'SD3', 'SD5'].filter(c => I[c].value !== null); return k.length >= MOI.minInputs ? r1(k.reduce((a, c) => a + I[c].value, 0) / k.length) : null; })() : moi;
 
     // EU4
-    const cell = cellOf(v('EU1'), v('EU2'));
-    const cellConf = cell ? minConf([I.EU1.conf, I.EU2.conf]) : 'Insufficient Evidence';
-    I.EU4 = { value: cell ? CELL[cell].unc : null, cell, conf: cellConf, ev: [...I.EU1.ev, ...I.EU2.ev] };
+    const eu4 = cellOf(I.EU1.value, I.EU2.value, I.EU3.value);
+    const eu4Conf = eu4 ? minConf([I.EU1.conf, I.EU2.conf, ...(I.EU3.value === 3 ? [I.EU3.conf] : [])]) : 'Insufficient evidence';
+    I.EU4 = { value: eu4, conf: eu4Conf, ev: [...I.EU1.ev, ...I.EU2.ev, ...(I.EU3.value === 3 ? I.EU3.ev : [])], notched: I.EU3.value === 3 };
 
-    // segments (EU6)
+    // EU6
     const segments = (pack.segments || []).map(s => {
-      const c1 = s.EU1 || {}, c2 = s.EU2 || {};
-      const cf1 = num(c1.value) ? confidence(c1.ev, reg, tiers, c1.conflict) : 'Insufficient Evidence';
-      const cf2 = num(c2.value) ? confidence(c2.ev, reg, tiers, c2.conflict) : 'Insufficient Evidence';
-      const sc = cellOf(c1.value, c2.value);
-      return { name: s.name, eu1: num(c1.value) ? c1.value : null, eu2: num(c2.value) ? c2.value : null, cell: sc, conf: sc ? minConf([cf1, cf2]) : 'Insufficient Evidence', ev: [...(c1.ev || []), ...(c2.ev || [])], grouping: s.grouping || '' };
+      const e1 = s.EU1 || {}, e2 = s.EU2 || {};
+      const v1 = ok3(e1.value) ? e1.value : null, v2 = ok3(e2.value) ? e2.value : null;
+      const cl = cellOf(v1, v2, null);
+      return { name: s.name, eu1: v1, eu2: v2, cell: cl, conf: cl ? minConf([C(e1.ev, e1.conflict), C(e2.ev, e2.conflict)]) : 'Insufficient evidence', ev: [...(e1.ev || []), ...(e2.ev || [])] };
     });
+    { const x = P.EU6 || {}; let v = ['uniform', 'varied'].includes(x.value) ? x.value : null; let ev = x.ev || [];
+      const rated = segments.filter(s => s.cell); if (rated.length >= 2 && new Set(rated.map(s => s.cell)).size >= 2) { v = 'varied'; ev = [...new Set([...ev, ...rated.flatMap(s => s.ev)])]; }
+      I.EU6 = { value: v, ev, conflict: x.conflict || '', conf: v ? C(ev, x.conflict) : 'Insufficient evidence', rationale: x.rationale || '' }; }
 
-    // units + pairs (TI1–TI6)
+    // TI1–TI6
     const units = (pack.units || []).filter(u => u && u.name).map(u => ({ name: u.name, kind: u.kind || '', external: !!u.external, ev: u.ev || [] }));
-    const extNames = new Set(units.filter(u => u.external).map(u => u.name.toLowerCase()));
+    const ext = new Set(units.filter(u => u.external).map(u => u.name.toLowerCase()));
     const pairs = (pack.pairs || []).filter(p => p && p.a && p.b).map((p, i) => {
-      const type = ['pooled', 'sequential', 'reciprocal'].includes(p.type) ? p.type : null;
-      const typeConf = type ? confidence(p.type_ev, reg, tiers, p.conflict) : 'Insufficient Evidence';
-      const obs = num(p.observed) ? p.observed : null;
-      const obsConf = obs !== null ? confidence(p.observed_ev, reg, tiers, p.conflict) : 'Insufficient Evidence';
-      const req = type ? REQ_COORD[type] : null;
-      const gap = req !== null && obs !== null ? r1(req - obs) : null;
-      const grouped = ['yes', 'no'].includes(p.grouped) ? p.grouped : 'unknown';
-      const external = extNames.has(String(p.a).toLowerCase()) || extNames.has(String(p.b).toLowerCase()) || !!p.external;
-      return { id: 'P' + (i + 1), a: p.a, b: p.b, type, typeConf, req, obs, obsConf, gap, grouped, groupedEv: p.grouped_ev || [], signals: p.signals_ev || [], mechanisms: p.mechanisms || '', external,
-        ev: [...(p.type_ev || []), ...(p.observed_ev || []), ...(p.grouped_ev || []), ...(p.signals_ev || [])], typeEv: p.type_ev || [], obsEv: p.observed_ev || [], conflict: p.conflict || '' };
+      const type = TI3_OF[p.type] ? p.type : null;
+      const typeConf = type ? C(p.type_ev, p.conflict, true) : 'Insufficient evidence';
+      const ti4 = ok3(p.observed) ? p.observed : null;
+      const ti4Conf = ti4 ? C(p.observed_ev, p.conflict) : 'Insufficient evidence';
+      const ti3 = type ? TI3_OF[type] : null;
+      const gap = ti3 && ti4 ? ti3 - ti4 : null;
+      const ti5 = ['aligned', 'partially aligned', 'split'].includes(p.grouped) ? p.grouped : null;
+      const ti6 = ['none', 'some', 'repeated'].includes(p.signals) ? p.signals : (p.signals_ev || []).length ? 'some' : null;
+      return { id: 'P' + (i + 1), a: p.a, b: p.b, key: p.key !== false, type, typeConf, ti3, ti4, ti4Conf, gap, ti5, ti5Conf: ti5 ? C(p.grouped_ev) : 'Insufficient evidence', ti6,
+        external: ext.has(String(p.a).toLowerCase()) || ext.has(String(p.b).toLowerCase()), mechanisms: p.mechanisms || '', conflict: p.conflict || '',
+        typeEv: p.type_ev || [], ti4Ev: p.observed_ev || [], ti5Ev: p.grouped_ev || [], ti6Ev: p.signals_ev || [] };
     });
+    const hybrid = I.SD6.value === 'hybrid' || new Set((I.SD6.parts || []).map(p => p.grouping)).size >= 2;
 
-    // hybrid detection
-    const parts = (I.SD6.parts || []).filter(p => p && p.grouping);
-    const distinct = new Set(parts.map(p => p.grouping));
-    const hybrid = v('SD6') === 'hybrid' || distinct.size >= 2;
-
-    // ---------- rules → findings ----------
+    // ---------- Appendix C rules ----------
     const F = [];
-    const add = f => { f.id = 'F' + (F.length + 1); F.push(f); return f; };
-    const certainty = (confs, conflict) => confs.some(c => c === 'Insufficient Evidence') ? 'Possible' : (confs.some(c => c === 'Low') || conflict) ? 'Tentative' : 'Confirmed';
-    const need = (rule, fw, codes, title, scope) => add({ rule, fw, type: 'Evidence Needed', certainty: 'Diagnosis Not Possible', title, scope: scope || 'Organization',
-      statement: 'Decisive indicators missing: ' + codes.join(', ') + '. The rule cannot run without them.', indicators: codes, ev: [], confidence: 'Insufficient Evidence' });
+    const add = f => { f.id = 'F' + (F.length + 1); f.fw = f.fw || RULE_FW[f.rule]; f.options = OPTION_SETS[f.rule] || []; F.push(f); return f; };
+    const status = (conf, opts) => (opts && opts.possible) ? 'Possible gap; verify internally' : conf === 'Low' || (opts && opts.conflict) ? 'Tentative' : 'Confirmed';
+    const r0 = (rule, codes, title, scope, note) => add({ rule, type: 'Evidence needed', status: 'Rule not run', title, scope: scope || 'Organization', indicators: codes,
+      statement: `${rule} not run (R0): ${codes.map(c => c + ' ' + (INDICATORS[c] ? INDICATORS[c].name : '')).join(', ')} ${codes.length > 1 ? 'are' : 'is'} Insufficient evidence. Additional evidence needed.${note ? ' ' + note : ''}`, ev: [], confidence: 'Insufficient evidence' });
+    const miss = codes => codes.filter(c => !I[c] || I[c].value === null);
 
-    // R1
-    if (!cell) need('R1', 'B', ['EU1', 'EU2'].filter(c => !has(c)), 'Environmental uncertainty cannot be classified');
-    if (has('EU3') && v('EU3') >= 4) add({ rule: 'R1', fw: 'B', type: 'Tension', title: 'High dependence on financial resources', scope: 'Organization',
-      statement: `EU3 is ${v('EU3')}/5: dependence on outside financial resources raises uncertainty and calls for resource-dependence strategies (partnerships, co-optation, influence).`,
-      indicators: ['EU3'], ev: I.EU3.ev, confidence: I.EU3.conf, certainty: certainty([I.EU3.conf], I.EU3.conflict) });
-
-    // R2
-    if (moi === null || !cell) need('R2', 'A × B', [...(moi === null ? ['SD1', 'SD2', 'SD3', 'SD5'].filter(c => !has(c)) : []), ...(!cell ? ['EU1', 'EU2'].filter(c => !has(c)) : [])], 'Structure–environment fit cannot be assessed');
-    else {
-      const e = CELL[cell].expMoi, g = r1(moi - e), a = Math.abs(g);
-      const type = a <= TH.fitGap ? 'Fit' : a <= TH.tensionGap ? 'Tension' : 'Misfit';
-      const conf = minConf([moiConf, cellConf]);
-      add({ rule: 'R2', fw: 'A × B', type, scope: 'Organization', confidence: conf, certainty: certainty([moiConf, cellConf], moiIn.some(c => I[c].conflict) || I.EU1.conflict || I.EU2.conflict),
-        title: type === 'Fit' ? 'Structure matches environmental uncertainty' : g > 0 ? 'Structure is more mechanistic than the environment requires' : 'Structure is more organic than the environment requires',
-        statement: `Mechanistic–Organic Index ${moi} (${moiLabel}) vs. expected ${e} for a ${CELL[cell].name.toLowerCase()} environment (${CELL[cell].unc.toLowerCase()}): gap ${g > 0 ? '+' : ''}${g}. Expected design: ${CELL[cell].design}.`,
-        indicators: [...moiIn, 'EU1', 'EU2', 'EU4'], ev: [...moiIn.flatMap(c => I[c].ev), ...I.EU1.ev, ...I.EU2.ev] });
+    // R1 / R2: structure–environment
+    if (!eu4 || moi === null) r0(!eu4 ? 'R1/R2' : (eu4 === 'Low' ? 'R2' : eu4 === 'Low-moderate' ? 'R1/R2' : 'R1'), [...(!eu4 ? miss(['EU1', 'EU2']) : []), ...(moi === null ? miss(['SD1', 'SD2', 'SD3', 'SD5']) : [])], 'Structure–environment fit cannot be tested');
+    else if (eu4 === 'High' || eu4 === 'High-moderate') {
+      const m = sd1Compliance ? moiNc : moi;
+      if (m === null) r0('R1', miss(['SD2', 'SD3', 'SD5']), 'Structure–environment fit outside compliance-driven activities cannot be tested', 'Organization', 'SD1 is High in a regulated sector (compliance-driven), so it is excluded.');
+      else {
+        const lab = bandMoi(m), conf = minConf([moiConf, eu4Conf]), mis = lab === 'Mechanistic';
+        add({ rule: 'R1', type: mis ? 'Misfit' : 'Fit', confidence: conf, status: status(conf, { conflict: moiIn.some(c => I[c].conflict) || I.EU1.conflict || I.EU2.conflict }), scope: 'Organization',
+          title: mis ? 'Misfit: structure–environment (mechanistic structure, uncertain environment)' : 'Structure is not mechanistic for an uncertain environment',
+          statement: `EU4 is ${eu4} uncertainty${I.EU4.notched ? ' (raised one notch: EU3 Scarce)' : ''}. Mechanistic–Organic Index ${m} (${lab})${sd1Compliance ? ', computed without SD1 because formalization is compliance-driven' : ''}. Prescribed response: ${CELL[eu4].design}.`,
+          indicators: [...moiIn, 'EU1', 'EU2', 'EU4'], ev: [...moiIn.flatMap(c => I[c].ev), ...I.EU4.ev] });
+      }
+    } else if (eu4 === 'Low') {
+      const conf = minConf([moiConf, eu4Conf]), t = moiLabel === 'Organic';
+      add({ rule: 'R2', type: t ? 'Tension' : 'Fit', confidence: conf, status: status(conf), scope: 'Organization',
+        title: t ? 'Tension: possible efficiency loss (organic structure, stable simple environment)' : 'Structure suits a low-uncertainty environment',
+        statement: `EU4 is Low uncertainty; Mechanistic–Organic Index ${moi} (${moiLabel}). Prescribed response: ${CELL.Low.design}.${t ? ' Flag, not misfit.' : ''}`,
+        indicators: [...moiIn, 'EU1', 'EU2', 'EU4'], ev: [...moiIn.flatMap(c => I[c].ev), ...I.EU4.ev] });
     }
 
-    // R3
-    if (!cell || !has('EU5')) need('R3', 'B × A', [...(!cell ? ['EU1', 'EU2'].filter(c => !has(c)) : []), ...(!has('EU5') ? ['EU5'] : [])], 'Adequacy of uncertainty responses cannot be assessed');
-    else {
-      const e = CELL[cell].expResp, d = r1(v('EU5') - e);
-      const type = d < -TH.respShort ? 'Gap' : 'Fit';
-      add({ rule: 'R3', fw: 'B', type, scope: 'Organization', confidence: minConf([I.EU5.conf, cellConf]), certainty: certainty([I.EU5.conf, cellConf], I.EU5.conflict),
-        title: type === 'Gap' ? 'Too few responses to environmental uncertainty' : 'Responses to uncertainty are adequate',
-        statement: `Observed responses EU5 ${v('EU5')}/5 vs. about ${e} expected in a ${CELL[cell].name.toLowerCase()} environment (difference ${d > 0 ? '+' : ''}${d}).`,
-        indicators: ['EU5', 'EU4'], ev: [...I.EU5.ev, ...I.EU4.ev] });
-    }
-    if (cell && v('EU1') > TH.high) {
-      if (!has('SD7')) need('R3', 'B × A', ['SD7'], 'Integration in a complex environment cannot be assessed');
-      else add({ rule: 'R3', fw: 'B × A', type: v('SD7') <= TH.linkageLow ? 'Gap' : 'Fit', scope: 'Organization', confidence: minConf([I.SD7.conf, I.EU1.conf]), certainty: certainty([I.SD7.conf, I.EU1.conf], I.SD7.conflict),
-        title: v('SD7') <= TH.linkageLow ? 'Weak integration for a complex environment' : 'Integration matches environmental complexity',
-        statement: `Environment is complex (EU1 ${v('EU1')}/5), which calls for differentiated units held together by integrating roles; horizontal linkage SD7 is ${v('SD7')}/5.`,
-        indicators: ['SD7', 'EU1'], ev: [...I.SD7.ev, ...I.EU1.ev] });
-    }
-
-    // R4–R6 per pair
-    if (!units.length || !pairs.length) need('R4', 'C', [...(!units.length ? ['TI1'] : []), ...(!pairs.length ? ['TI2'] : [])], 'No unit pairs to assess interdependence');
-    const pairFinding = {};
+    // R3 / R4 per key pair; R7 split reciprocal pairs
+    if (!pairs.length) r0('R3/R4/R7', ['TI1', 'TI2'], 'No unit pairs to test coordination');
     for (const p of pairs) {
       const scope = `${p.a} ↔ ${p.b}${p.external ? ' (external partner)' : ''}`;
-      if (!p.type) { pairFinding[p.id] = need('R4', 'C', ['TI2'], `Interdependence type unknown: ${p.a} ↔ ${p.b}`, scope); continue; }
-      if (p.obs === null) {
-        pairFinding[p.id] = add({ rule: 'R4', fw: 'C', type: p.type === 'reciprocal' || p.type === 'sequential' ? 'Gap' : 'Evidence Needed', certainty: p.type === 'pooled' ? 'Diagnosis Not Possible' : 'Possible', scope,
-          title: `${cap(p.type)} interdependence; observed coordination unknown`, confidence: p.typeConf,
-          statement: `${cap(p.type)} interdependence requires ${REQ_MECH[p.type]} (level ${p.req}). No evidence of the coordination actually used (TI4), so a coordination gap is possible but not established.`,
-          indicators: ['TI2', 'TI3', 'TI4'], ev: p.typeEv, pair: p.id });
-        continue;
-      }
-      const type = p.gap <= TH.overCoord ? 'Tension' : p.gap <= 0 ? 'Fit' : p.gap <= TH.coordMajor ? 'Gap' : 'Misfit';
-      pairFinding[p.id] = add({ rule: 'R4', fw: 'C', type, scope, pair: p.id, confidence: minConf([p.typeConf, p.obsConf]), certainty: certainty([p.typeConf, p.obsConf], p.conflict),
-        title: type === 'Fit' ? `Coordination matches ${p.type} interdependence` : type === 'Tension' ? `Heavier coordination than ${p.type} interdependence needs` : `Coordination gap on ${p.type} interdependence`,
-        statement: `Required coordination ${p.req} (${REQ_MECH[p.type]}) − observed ${p.obs}${p.mechanisms ? ' (' + p.mechanisms + ')' : ''} = gap ${p.gap > 0 ? '+' : ''}${p.gap}.`,
-        indicators: ['TI2', 'TI3', 'TI4'], ev: [...p.typeEv, ...p.obsEv] });
-      // R5
-      if (p.type === 'reciprocal' && !p.external) {
-        if (p.grouped === 'unknown') need('R5', 'C × A', ['TI5'], `Grouping of reciprocal units unknown: ${p.a} ↔ ${p.b}`, scope);
-        else if (p.grouped === 'no') add({ rule: 'R5', fw: 'C × A', type: p.gap > 0 ? 'Misfit' : 'Tension', scope, pair: p.id, confidence: minConf([p.typeConf, confidence(p.groupedEv, reg, tiers)]),
-          certainty: certainty([p.typeConf, confidence(p.groupedEv, reg, tiers)], p.conflict),
-          title: p.gap > 0 ? 'Reciprocal units are grouped apart' : 'Reciprocal units grouped apart, held together by linkage',
-          statement: `${p.a} and ${p.b} are reciprocally interdependent but sit in different groupings. Thompson gives reciprocal work first priority when grouping.`,
-          indicators: ['TI2', 'TI5', 'SD6'], ev: [...p.typeEv, ...p.groupedEv] });
-      }
-      // R6
-      if (p.signals.length) {
-        const sc = confidence(p.signals, reg, tiers);
-        if (type === 'Fit') add({ rule: 'R6', fw: 'C', type: 'Tension', scope, pair: p.id, confidence: minConf([sc, p.obsConf]), certainty: 'Tentative',
-          title: 'Failure signals despite adequate coordination', statement: `Evidence reports coordination problems between ${p.a} and ${p.b} although rated coordination meets the requirement. Verify how the mechanisms work in practice.`,
-          indicators: ['TI6', 'TI4'], ev: p.signals });
-        else if (['Gap', 'Misfit'].includes(type)) { const f = pairFinding[p.id]; f.statement += ` Failure signals corroborate the gap (R6).`; f.ev = [...f.ev, ...p.signals]; f.indicators.push('TI6'); f.rules = ['R4', 'R6']; }
-      }
-    }
-
-    // R7
-    if (moiIn.length >= 3) {
-      const vals = moiIn.map(v), rg = r1(Math.max(...vals) - Math.min(...vals));
-      if (rg > TH.sdRange) add({ rule: 'R7', fw: 'A', type: hybrid ? 'Fit' : 'Tension', scope: 'Organization', confidence: moiConf, certainty: certainty(moiIn.map(c => I[c].conf), false),
-        title: hybrid ? 'Mixed structural signals explained by hybrid structure' : 'Structural dimensions point to different designs',
-        statement: `Range of SD1, SD2, SD3, SD5 is ${rg} (${moiIn.map(c => c + '=' + v(c)).join(', ')}).${hybrid ? ' A hybrid grouping is present, so different parts may be designed differently.' : ''}`,
-        indicators: moiIn, ev: moiIn.flatMap(c => I[c].ev) });
-      else add({ rule: 'R7', fw: 'A', type: 'Fit', scope: 'Organization', confidence: moiConf, certainty: certainty(moiIn.map(c => I[c].conf), false), title: 'Structural dimensions are consistent',
-        statement: `Range ${rg}: a coherent ${moiLabel.toLowerCase()} profile (MOI ${moi}).`, indicators: moiIn, ev: moiIn.flatMap(c => I[c].ev) });
-    } else need('R7', 'A', ['SD1', 'SD2', 'SD3', 'SD5'].filter(c => !has(c)), 'Structural consistency cannot be assessed');
-
-    // R8
-    const segRated = segments.filter(s => s.cell);
-    if (segRated.length >= 2) {
-      const cells = new Set(segRated.map(s => s.cell));
-      if (cells.size >= 2) {
-        if (!has('SD6')) need('R8', 'B × A', ['SD6'], 'Segments differ but grouping is unknown');
-        else {
-          const diff = ['divisional', 'geographic', 'matrix', 'hybrid'].includes(v('SD6')) || hybrid;
-          add({ rule: 'R8', fw: 'B × A', type: diff ? 'Fit' : 'Misfit', scope: 'Segments', confidence: minConf([...segRated.map(s => s.conf), I.SD6.conf]), certainty: certainty([...segRated.map(s => s.conf), I.SD6.conf], I.SD6.conflict),
-            title: diff ? 'Structure differentiates segments with different environments' : 'One structure for segments with different environments',
-            statement: `Segments sit in different cells (${segRated.map(s => s.name + ': ' + CELL[s.cell].name).join('; ')}). Grouping is ${v('SD6')}${hybrid ? ' (hybrid)' : ''}.`,
-            indicators: ['EU6', 'SD6'], ev: [...segRated.flatMap(s => s.ev), ...I.SD6.ev] });
+      if (!p.type || !p.ti4) {
+        r0('R3/R4', [...(!p.type ? ['TI2'] : []), ...(!p.ti4 ? ['TI4'] : [])], `Coordination gap unknown: ${p.a} ↔ ${p.b}`, scope,
+          p.type && p.type !== 'pooled' ? `${cap(p.type)} work needs ${TI3_NAME[p.ti3].toLowerCase()} (level ${p.ti3}); no public evidence of the mechanism used. Absence is not evidence: possible gap; verify internally.` : '');
+      } else {
+        let conf = minConf([p.typeConf, p.ti4Conf]);
+        // TI6 raises or lowers confidence only
+        const sig = p.ti6 === 'some' || p.ti6 === 'repeated';
+        if (p.gap >= 1 && sig) conf = LEVELS[Math.min(3, lvl(conf) + 1)];
+        if (p.gap <= 0 && p.ti6 === 'repeated') conf = LEVELS[Math.max(1, lvl(conf) - 1)];
+        const base = { confidence: conf, scope, pair: p.id, indicators: ['TI2', 'TI3', 'TI4', ...(p.ti6 ? ['TI6'] : [])], ev: [...p.typeEv, ...p.ti4Ev, ...(sig ? p.ti6Ev : [])] };
+        const sigTxt = sig ? ` TI6 failure signals: ${p.ti6} (confidence ${p.gap >= 1 ? 'raised' : 'adjusted'}; signals never establish a gap by themselves).` : '';
+        if (p.gap >= 1) {
+          const mis = p.gap === 2 && lvl(conf) >= 2;
+          add(Object.assign({ rule: 'R3', type: mis ? 'Misfit' : 'Gap', status: status(conf, { conflict: p.conflict }),
+            title: `${mis ? 'Misfit' : 'Gap'}: under-coordination of ${p.type} work`,
+            statement: `TI3 required ${p.ti3} (${TI3_NAME[p.ti3]}) − TI4 observed ${p.ti4} (${TI3_NAME[p.ti4]}${p.mechanisms ? ': ' + p.mechanisms : ''}) = gap +${p.gap}.${mis ? ' Gap +2 at Medium or higher confidence → Misfit.' : ''}${sigTxt}` }, base));
+        } else if (p.gap <= -1) {
+          add(Object.assign({ rule: 'R4', type: 'Tension', status: status(conf, { conflict: p.conflict }), title: `Possible over-coordination of ${p.type} work`,
+            statement: `TI3 required ${p.ti3} (${TI3_NAME[p.ti3]}) − TI4 observed ${p.ti4} (${TI3_NAME[p.ti4]}${p.mechanisms ? ': ' + p.mechanisms : ''}) = gap ${p.gap}.${sigTxt}` }, base));
+        } else {
+          add(Object.assign({ rule: 'R3', type: 'Fit', status: status(conf, { conflict: p.conflict }), title: `Coordination matches ${p.type} interdependence`,
+            statement: `TI3 required ${p.ti3} = TI4 observed ${p.ti4}${p.mechanisms ? ' (' + p.mechanisms + ')' : ''}; gap 0.${sigTxt}` }, base));
         }
       }
+      if (p.type === 'reciprocal' && !p.external) {
+        if (!p.ti5) r0('R7', ['TI5'], `Grouping of reciprocal pair unknown: ${p.a} ↔ ${p.b}`, scope);
+        else if (p.ti5 === 'split') { const conf = minConf([p.typeConf, p.ti5Conf]); add({ rule: 'R7', type: 'Misfit', confidence: conf, status: status(conf, { conflict: p.conflict }), scope, pair: p.id,
+          title: 'Misfit: grouping–interdependence (reciprocal units split)', statement: `${p.a} and ${p.b} are reciprocally interdependent but TI5 is Split: they share no reporting line, leadership forum or location. Reciprocal work gets structural priority (slide 31).`,
+          indicators: ['TI2', 'TI5', 'SD6'], ev: [...p.typeEv, ...p.ti5Ev] }); }
+        else { const conf = minConf([p.typeConf, p.ti5Conf]); add({ rule: 'R7', type: 'Fit', confidence: conf, status: status(conf), scope, pair: p.id, title: `Reciprocal units ${p.ti5}`, statement: `TI5 is ${cap(p.ti5)} for this reciprocal pair.`, indicators: ['TI2', 'TI5'], ev: [...p.typeEv, ...p.ti5Ev] }); }
+      }
     }
 
+    // R5 differentiation–integration
+    if (I.EU1.value === null || I.SD4.value === null) r0('R5', miss(['EU1', 'SD4']), 'Differentiation–integration cannot be tested');
+    else if (I.EU1.value === 3 && I.SD4.value === 3) {
+      const avail = ['EU5', 'SD7'].filter(c => I[c].value !== null);
+      if (!avail.length) r0('R5', ['EU5', 'SD7'], 'Integration in a complex, differentiated organization cannot be tested');
+      else {
+        const few = avail.filter(c => I[c].value <= 2);
+        const conf = minConf([I.EU1.conf, I.SD4.conf, ...(few.length ? few : avail).map(c => I[c].conf)]);
+        add({ rule: 'R5', type: few.length ? 'Gap' : 'Fit', confidence: conf, status: status(conf), scope: 'Organization',
+          title: few.length ? 'Gap: differentiation–integration' : 'Integration matches complexity',
+          statement: `EU1 Complex and SD4 High: many differentiated units need integrators. ${avail.map(c => `${c} ${INDICATORS[c].name} = ${SCALE[c][I[c].value - 1]}`).join('; ')}.${few.length ? ' Few or no integrating roles evidenced.' : ''}`,
+          indicators: ['EU1', 'SD4', ...avail], ev: [...I.EU1.ev, ...I.SD4.ev, ...avail.flatMap(c => I[c].ev)] });
+      }
+    }
+
+    // R6 authority–grouping
+    if (I.SD6.value === null || I.STRAT.value === null) r0('R6', miss(['SD6', 'STRAT']), 'Authority–grouping fit cannot be tested');
+    else if ((I.SD6.value === 'geographic' || I.SD6.value === 'divisional' || (hybrid && (I.SD6.parts || []).some(p => /geograph|division/.test(p.grouping)))) && I.STRAT.value) {
+      const mf = decisions.filter(d => d.market);
+      const basis = mf.length ? mf : (I.SD5.value !== null ? [{ decision: 'Overall (no per-decision evidence)', value: I.SD5.value, ev: I.SD5.ev, conf: I.SD5.conf }] : []);
+      if (!basis.length) r0('R6', ['SD5'], 'Centralization of market-facing decisions unknown');
+      else {
+        const cen = basis.filter(d => d.value === 3);
+        const conf = minConf([...(cen.length ? cen : basis).map(d => d.conf), I.SD6.conf, I.STRAT.conf]);
+        add({ rule: 'R6', type: cen.length ? 'Misfit' : 'Fit', confidence: conf, status: status(conf, { conflict: I.SD5.conflict }), scope: 'Organization',
+          title: cen.length ? 'Misfit: authority–grouping (market-facing decisions held centrally)' : 'Market-facing authority sits with the divisions',
+          statement: `Grouping ${I.SD6.value}${hybrid ? ' (hybrid)' : ''}; stated strategy of local responsiveness${I.STRAT.from ? ' (from the Company Context Form)' : ''}. ${basis.map(d => `${d.decision}: ${SCALE.SD5[d.value - 1]}`).join('; ')}.`,
+          indicators: ['SD5', 'SD6', 'STRAT'], ev: [...(cen.length ? cen : basis).flatMap(d => d.ev), ...I.SD6.ev, ...I.STRAT.ev] });
+      }
+    }
+
+    // R8 competing design requirements
+    { const trig = [];
+      if (I.EU6.value === 'varied') trig.push({ why: `EU6 Varied: segments face different uncertainty${segments.filter(s => s.cell).length ? ' (' + segments.filter(s => s.cell).map(s => s.name + ': ' + s.cell).join('; ') + ')' : ''}`, codes: ['EU6'], ev: I.EU6.ev, conf: I.EU6.conf });
+      if (sd1Compliance && I.EU2.value === 3) trig.push({ why: 'Compliance-driven formalization (SD1 High in a regulated sector) co-exists with High dynamism (EU2 Unstable)', codes: ['SD1', 'EU2'], ev: [...I.SD1.ev, ...I.EU2.ev], conf: minConf([I.SD1.conf, I.EU2.conf]) });
+      if (trig.length) trig.forEach(t => add({ rule: 'R8', type: 'Tension', confidence: t.conf, status: status(t.conf), scope: 'Organization', title: 'Tension: competing design requirements', statement: t.why + '.', indicators: t.codes, ev: t.ev }));
+      else if (I.EU6.value === null && !(sd1Compliance && I.EU2.value === null)) r0('R8', ['EU6'], 'Sub-environment variation unknown'); }
+
     // ---------- coverage, flags, priorities ----------
-    const covered = {
-      TI1: units.length >= 2, TI2: pairs.some(p => p.type), TI4: pairs.some(p => p.obs !== null), TI5: pairs.some(p => p.grouped !== 'unknown')
-    };
-    const covList = COVERAGE.map(c => ({ code: c, ok: c in covered ? covered[c] : has(c), conf: c in covered ? (covered[c] ? 'Medium' : 'Insufficient Evidence') : I[c].conf }));
+    const covOk = { TI1: units.length >= 2, TI2: pairs.some(p => p.type), TI4: pairs.some(p => p.ti4), TI5: pairs.some(p => p.ti5) };
+    const covConf = { TI1: units.length >= 2 ? minConf(units.map(u => C(u.ev))) : 'Insufficient evidence', TI2: pairs.filter(p => p.type).length ? minConf(pairs.filter(p => p.type).map(p => p.typeConf)) : 'Insufficient evidence',
+      TI4: pairs.filter(p => p.ti4).length ? minConf(pairs.filter(p => p.ti4).map(p => p.ti4Conf)) : 'Insufficient evidence', TI5: pairs.filter(p => p.ti5).length ? minConf(pairs.filter(p => p.ti5).map(p => p.ti5Conf)) : 'Insufficient evidence' };
+    const covList = COVERAGE.map(c => ({ code: c, ok: c in covOk ? covOk[c] : I[c].value !== null, conf: c in covConf ? covConf[c] : I[c].conf }));
     const coverage = covList.filter(x => x.ok).length / COVERAGE.length;
-    const confCounts = { High: 0, Medium: 0, Low: 0, 'Insufficient Evidence': 0 };
-    for (const c of COVERAGE) if (!(c in covered)) confCounts[I[c].conf]++;
 
     const flags = [];
-    F.filter(f => ['Tentative', 'Possible'].includes(f.certainty)).forEach(f => flags.push({ ref: f.id, text: `${f.id} (${f.rule}) is ${f.certainty.toLowerCase()}: ${f.title}.` }));
-    Object.entries(I).filter(([, x]) => x.conflict).forEach(([c, x]) => flags.push({ ref: c, text: `${c} ${INDICATORS[c].name}: sources conflict (${x.conflict}). Both are retained; confidence reduced.` }));
+    F.filter(f => f.status === 'Tentative' || f.status.startsWith('Possible')).forEach(f => flags.push({ ref: f.id, text: `${f.id} (${f.rule}) is ${f.status.toLowerCase()}: ${f.title}.` }));
+    F.filter(f => f.type === 'Evidence needed' && /possible gap/.test(f.statement)).forEach(f => flags.push({ ref: f.id, text: `${f.scope}: possible gap; verify internally (no public evidence of the coordination mechanism).` }));
+    Object.entries(I).filter(([, x]) => x.conflict).forEach(([c, x]) => flags.push({ ref: c, text: `${c} ${INDICATORS[c] ? INDICATORS[c].name : ''}: sources conflict (${x.conflict}). Both entries kept; confidence lowered one level.` }));
     pairs.filter(p => p.conflict).forEach(p => flags.push({ ref: p.id, text: `${p.a} ↔ ${p.b}: sources conflict (${p.conflict}).` }));
-    Object.entries(I).filter(([, x]) => x.conf === 'Low').forEach(([c]) => flags.push({ ref: c, text: `${c} ${INDICATORS[c].name} rests on inference or Tier 4 evidence only.` }));
-    if (hybrid) flags.push({ ref: 'SD6', text: 'Hybrid structure detected: confirm which parts use which grouping before acting on organization-wide findings.' });
+    Object.entries(I).filter(([, x]) => x.conf === 'Low').forEach(([c]) => flags.push({ ref: c, text: `${c} ${INDICATORS[c] ? INDICATORS[c].name : ''} rests on inference or Tier 4 evidence only.` }));
+    if (sd1Compliance) flags.push({ ref: 'SD1', text: 'SD1 High tagged compliance-driven (regulated or safety-critical sector). Judge whether formalization is compliance-driven or a genuine rigidity.' });
+    if (service && I.SD5.value !== null && I.SD5.value >= 2) flags.push({ ref: 'SD5', text: 'Service firm with Mixed or Centralized decisions: service firms are expected to be more decentralized (A.5); check centralization.' });
+    if ([I.EU1.value, I.EU2.value].includes(2) && !MIDDLE_COUNTS_AS_HIGH) flags.push({ ref: 'EU4', text: 'EU1 or EU2 is in the middle category; the 2×2 places it with the lower side. Borderline rating: confirm the uncertainty cell.' });
+    if (hybrid) flags.push({ ref: 'SD6', text: 'Hybrid structure: weigh sub-units separately; the organization-level profile can average away the misfit.' });
+    const yearNow = new Date().getFullYear();
+    (sources || []).forEach(s => { const m = (pack.source_meta || {})[s.id] || {}; const y = parseInt(String(m.date || '').match(/(19|20)\d{2}/)?.[0] || '', 10); if (y && yearNow - y > STALE_YEARS) flags.push({ ref: s.id, text: `${s.id} is dated ${y}: structural evidence older than three years.` }); });
 
-    const sev = { Misfit: 0, Gap: 1, Tension: 2 }, cer = { Confirmed: 0, Tentative: 1, Possible: 2 };
-    const priorities = F.filter(f => f.type in sev).sort((a, b) => sev[a.type] - sev[b.type] || cer[a.certainty] - cer[b.certainty]);
+    const sev = { Misfit: 0, Gap: 1, Tension: 2 }, st = { Confirmed: 0, Tentative: 1 };
+    const priorities = F.filter(f => f.type in sev).sort((a, b) => sev[a.type] - sev[b.type] || (st[a.status] ?? 2) - (st[b.status] ?? 2) || lvl(b.confidence) - lvl(a.confidence));
     const counts = {}; F.forEach(f => { counts[f.type] = (counts[f.type] || 0) + 1; });
 
-    return { I, moi, moiLabel, moiIn, moiConf, cell, cellInfo: cell ? CELL[cell] : null, segments, units, pairs, hybrid, parts, findings: F, priorities, counts, coverage, covList, confCounts, flags, reg, tiers };
+    return { I, moi, moiLabel, moiIn, moiConf, eu4, cellInfo: eu4 ? CELL[eu4] : null, segments, units, pairs, hybrid, compliance, sd1Compliance, service,
+      findings: F, priorities, counts, coverage, covList, flags, reg, tiers };
   }
-  function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
 
-  // ---------- validation fixtures (synthetic evidence packs, not real organizations) ----------
+  // ---------- validation fixtures (synthetic evidence packs; not real organizations) ----------
   function fx(o) {
     const reg = []; let n = 0;
-    const ev = (src, cls) => { const id = 'E' + (++n); reg.push({ id, source: src || 'S1', classification: cls || 'fact', statement: 'synthetic', verbatim: true }); return id; };
-    const R = (v, k) => ({ value: v, ev: Array.from({ length: k || 2 }, (_, i) => ev(i ? 'S2' : 'S1')) });
-    const ind = {}; for (const [c, val] of Object.entries(o.ind || {})) ind[c] = val === null ? { value: null, ev: [] } : typeof val === 'object' ? { ...val, ev: val.ev || [ev('S1'), ev('S2')] } : R(val);
-    const pairs = (o.pairs || []).map(p => ({ ...p, type_ev: [ev('S1'), ev('S2')], observed_ev: p.observed ? [ev('S1'), ev('S2')] : [], grouped_ev: p.grouped ? [ev('S1')] : [], signals_ev: p.signals ? [ev('S2')] : [] }));
-    const segments = (o.segments || []).map(s => ({ name: s.name, EU1: R(s.c), EU2: R(s.d) }));
-    return { pack: { register: reg, ind, units: o.units || [], pairs, segments }, sources: [{ id: 'S1', tier: 1 }, { id: 'S2', tier: 3 }] };
+    const ev = (src, cls) => { const id = 'E' + (++n); reg.push({ id, source: src || 'S1', classification: cls || 'fact', verbatim: true }); return id; };
+    const two = () => [ev('S1'), ev('S2')];
+    const ind = {};
+    for (const [c, v] of Object.entries(o.ind || {})) ind[c] = v && typeof v === 'object' ? Object.assign({ ev: two() }, v) : { value: v, ev: two() };
+    const pairs = (o.pairs || []).map(p => Object.assign({ type_ev: [ev('S1'), ev('S2', 'third_party_claim')], observed_ev: p.observed ? two() : [], grouped_ev: p.grouped ? two() : [], signals_ev: p.signals ? [ev('S2')] : [] }, p));
+    const segments = (o.segments || []).map(s => ({ name: s.name, EU1: { value: s.c, ev: two() }, EU2: { value: s.d, ev: two() } }));
+    return { pack: { register: reg, ind, units: o.units || [{ name: 'A' }, { name: 'B' }], pairs, segments }, sources: [{ id: 'S1', tier: 1 }, { id: 'S2', tier: 3 }], ctx: o.ctx || {} };
   }
-  const has = (d, rule, type) => d.findings.some(f => f.rule === rule && f.type === type);
+  const run = o => { const f = fx(o); return diagnose(f.pack, f.sources, f.ctx); };
+  const hasF = (d, rule, type) => d.findings.some(f => f.rule === rule && f.type === type);
   const TESTS = [
-    { name: 'Stable environment + mechanistic structure → Fit', run: () => { const d = diagnose(fx({ ind: { SD1: 5, SD2: 4, SD3: 5, SD5: 4, EU1: 2, EU2: 2 } }).pack, fx({}).sources); return [d.cell === 1, d.moiLabel === 'Mechanistic', has(d, 'R2', 'Fit')]; } },
-    { name: 'Unstable complex environment + mechanistic structure → Misfit', run: () => { const d = diagnose(fx({ ind: { SD1: 5, SD2: 4, SD3: 5, SD5: 5, EU1: 5, EU2: 5 } }).pack, fx({}).sources); return [d.cell === 4, has(d, 'R2', 'Misfit')]; } },
-    { name: 'Organic structure in unstable environment → Fit', run: () => { const d = diagnose(fx({ ind: { SD1: 2, SD2: 2, SD3: 1, SD5: 2, EU1: 4, EU2: 5 } }).pack, fx({}).sources); return [d.moiLabel === 'Organic', has(d, 'R2', 'Fit')]; } },
-    { name: 'Pooled pair with rules → Fit', run: () => { const f = fx({ units: [{ name: 'A' }, { name: 'B' }], pairs: [{ a: 'A', b: 'B', type: 'pooled', observed: 2 }] }); const d = diagnose(f.pack, f.sources); return [has(d, 'R4', 'Fit')]; } },
-    { name: 'Sequential pair, liaison only → Gap', run: () => { const f = fx({ units: [{ name: 'A' }, { name: 'B' }], pairs: [{ a: 'A', b: 'B', type: 'sequential', observed: 2 }] }); const d = diagnose(f.pack, f.sources); return [has(d, 'R4', 'Gap')]; } },
-    { name: 'Reciprocal pair, rules only, grouped apart → Misfit (R4 + R5)', run: () => { const f = fx({ units: [{ name: 'A' }, { name: 'B' }], pairs: [{ a: 'A', b: 'B', type: 'reciprocal', observed: 1, grouped: 'no' }] }); const d = diagnose(f.pack, f.sources); return [has(d, 'R4', 'Misfit'), has(d, 'R5', 'Misfit')]; } },
-    { name: 'Contradictory sources → retained, confidence reduced, flagged', run: () => { const f = fx({ ind: { SD5: { value: 5, conflict: 'S1 says HQ decides; S2 says units decide' }, SD1: 4, SD2: 4, SD3: 4, EU1: 2, EU2: 2 } }); const d = diagnose(f.pack, f.sources); return [d.I.SD5.conf === 'Medium', d.flags.some(x => x.ref === 'SD5'), d.findings.find(x => x.rule === 'R2').certainty === 'Tentative']; } },
-    { name: 'Missing evidence → Insufficient Evidence and Diagnosis Not Possible, never Low', run: () => { const f = fx({ ind: { SD1: 4, EU1: 3 } }); const d = diagnose(f.pack, f.sources); return [d.I.SD5.conf === 'Insufficient Evidence', d.moi === null, d.findings.some(x => x.rule === 'R2' && x.certainty === 'Diagnosis Not Possible')]; } },
-    { name: 'Hybrid organization: segments in different cells + hybrid grouping → Fit', run: () => { const f = fx({ ind: { SD6: { value: 'hybrid', parts: [{ part: 'Core', grouping: 'functional' }, { part: 'Digital', grouping: 'horizontal' }] } }, segments: [{ name: 'Core', c: 2, d: 2 }, { name: 'Digital', c: 4, d: 5 }] }); const d = diagnose(f.pack, f.sources); return [d.hybrid, has(d, 'R8', 'Fit')]; } },
-    { name: 'Different segment environments + single functional structure → Misfit', run: () => { const f = fx({ ind: { SD6: 'functional' }, segments: [{ name: 'X', c: 1, d: 1 }, { name: 'Y', c: 5, d: 5 }] }); const d = diagnose(f.pack, f.sources); return [has(d, 'R8', 'Misfit')]; } },
-    { name: 'Confidence: two independent sources incl. Tier 1/3 → High; one → Medium; inference only → Low', run: () => {
-      const reg = [{ id: 'a', source: 'S1', classification: 'fact' }, { id: 'b', source: 'S2', classification: 'third_party_claim' }, { id: 'c', source: 'S3', classification: 'company_claim' }, { id: 'd', source: 'S1', classification: 'inference' }, { id: 'e', source: 'S4', classification: 'third_party_claim' }];
-      const R = {}; reg.forEach(x => R[x.id] = x); const T = { S1: 1, S2: 3, S3: 2, S4: 4 };
-      return [confidence(['a', 'b'], R, T) === 'High', confidence(['c'], R, T) === 'Medium', confidence(['d'], R, T) === 'Low', confidence(['e'], R, T) === 'Low', confidence([], R, T) === 'Insufficient Evidence']; } }
+    { name: 'Stable environment, mechanistic structure: no misfit (R1 not triggered, R2 Fit)', run: () => { const d = run({ ind: { SD1: 3, SD2: 3, SD3: 3, SD5: 3, EU1: 1, EU2: 1 } }); return [d.eu4 === 'Low', d.moiLabel === 'Mechanistic', hasF(d, 'R2', 'Fit'), !hasF(d, 'R1', 'Misfit')]; } },
+    { name: 'Unstable environment, mechanistic structure → R1 Misfit', run: () => { const d = run({ ind: { SD1: 3, SD2: 3, SD3: 2, SD5: 3, EU1: 1, EU2: 3 } }); return [d.eu4 === 'High-moderate', hasF(d, 'R1', 'Misfit')]; } },
+    { name: 'Stable simple environment, organic structure → R2 Tension', run: () => { const d = run({ ind: { SD1: 1, SD2: 1, SD3: 1, SD5: 2, EU1: 1, EU2: 1 } }); return [d.moiLabel === 'Organic', hasF(d, 'R2', 'Tension')]; } },
+    { name: 'MOI bands 1.0–1.6 / 1.7–2.3 / 2.4–3.0 and needs ≥3 inputs', run: () => [bandMoi(1.5) === 'Organic', bandMoi(1.7) === 'Mixed', bandMoi(2.3) === 'Mixed', bandMoi(2.4) === 'Mechanistic', run({ ind: { SD1: 3, SD2: 3 } }).moi === null] },
+    { name: 'EU3 Scarce raises EU4 one notch', run: () => [cellOf(1, 1, 3) === 'Low-moderate', cellOf(3, 3, 3) === 'High'] },
+    { name: 'Pooled pair coordinated by rules → R3 Fit', run: () => { const d = run({ pairs: [{ a: 'A', b: 'B', type: 'pooled', observed: 1 }] }); return [hasF(d, 'R3', 'Fit')]; } },
+    { name: 'Sequential pair coordinated by rules → R3 Gap (+1)', run: () => { const d = run({ pairs: [{ a: 'A', b: 'B', type: 'sequential', observed: 1 }] }); return [hasF(d, 'R3', 'Gap')]; } },
+    { name: 'Reciprocal pair coordinated by rules, split → R3 Misfit (+2) and R7 Misfit', run: () => { const d = run({ pairs: [{ a: 'A', b: 'B', type: 'reciprocal', observed: 1, grouped: 'split' }] }); return [hasF(d, 'R3', 'Misfit'), hasF(d, 'R7', 'Misfit')]; } },
+    { name: 'Pooled pair with teams → R4 possible over-coordination', run: () => { const d = run({ pairs: [{ a: 'A', b: 'B', type: 'pooled', observed: 3 }] }); return [hasF(d, 'R4', 'Tension')]; } },
+    { name: 'Complex environment, high complexity, few integrators → R5 Gap', run: () => { const d = run({ ind: { EU1: 3, SD4: 3, SD7: 2 } }); return [hasF(d, 'R5', 'Gap')]; } },
+    { name: 'Centralized market-facing decisions, divisional, local strategy → R6 Misfit', run: () => { const d = run({ ind: { SD6: 'divisional', SD5: { value: 3, decisions: [{ decision: 'Pricing', value: 3, market_facing: true, ev: ['E1'] }] } }, ctx: { strategy: 'Win in many Indias with local responsiveness' } }); return [hasF(d, 'R6', 'Misfit')]; } },
+    { name: 'Hybrid organization, varied segments → R8 Tension', run: () => { const d = run({ ind: { SD6: { value: 'hybrid', parts: [{ part: 'Fresh', grouping: 'geographic' }, { part: 'Long-life', grouping: 'divisional' }] } }, segments: [{ name: 'Fresh', c: 1, d: 1 }, { name: 'Long-life', c: 3, d: 3 }] }); return [d.hybrid, d.I.EU6.value === 'varied', hasF(d, 'R8', 'Tension')]; } },
+    { name: 'Regulated firm: SD1 High is compliance-driven, excluded from R1; R8 with High dynamism', run: () => { const d = run({ ind: { SD1: 3, SD2: 1, SD3: 2, SD5: 1, EU1: 3, EU2: 3 }, ctx: { ind: 'Banking' } }); return [d.sd1Compliance, !hasF(d, 'R1', 'Misfit'), hasF(d, 'R8', 'Tension')]; } },
+    { name: 'Contradictory sources: kept, confidence lowered, finding tentative', run: () => { const d = run({ ind: { SD5: { value: 3, conflict: 'S1: HQ approves pricing; S2: regions set prices' }, SD1: 3, SD2: 3, SD3: 3, EU1: 3, EU2: 3 } }); const f = d.findings.find(x => x.rule === 'R1'); return [d.I.SD5.conf === 'Medium', !!f && f.status === 'Tentative', d.flags.some(x => x.ref === 'SD5')]; } },
+    { name: 'Missing evidence → Insufficient evidence and R0 (never Low)', run: () => { const d = run({ ind: { SD1: 3 } }); return [d.I.SD5.conf === 'Insufficient evidence', d.findings.some(f => f.type === 'Evidence needed' && /R1\/R2/.test(f.rule))]; } },
+    { name: 'Unknown coordination on reciprocal pair → R0 with "possible gap; verify internally", never Misfit', run: () => { const d = run({ pairs: [{ a: 'A', b: 'B', type: 'reciprocal' }] }); return [d.findings.some(f => f.type === 'Evidence needed' && /possible gap/.test(f.statement)), !hasF(d, 'R3', 'Misfit')]; } },
+    { name: 'Confidence rules: High / Medium / Low / claims-only cap / TI2 cap', run: () => {
+      const R = {}; [['a', 'S1', 'fact'], ['b', 'S2', 'third_party_claim'], ['c', 'S3', 'company_claim'], ['d', 'S1', 'inference'], ['e', 'S4', 'third_party_claim'], ['f', 'S5', 'company_claim'], ['g', 'S6', 'fact']].forEach(([id, source, classification]) => { R[id] = { id, source, classification }; });
+      const T = { S1: 1, S2: 3, S3: 2, S4: 4, S5: 1, S6: 1 };
+      return [confidence(['a', 'b'], R, T) === 'High', confidence(['c'], R, T) === 'Medium', confidence(['d'], R, T) === 'Low', confidence(['e'], R, T) === 'Low', confidence([], R, T) === 'Insufficient evidence',
+        confidence(['c', 'f'], R, T) === 'Medium', confidence(['a', 'g'], R, T, { capMedium: true }) === 'Medium', confidence(['a', 'b'], R, T, { capMedium: true }) === 'High']; } }
   ];
   function runTests() { return TESTS.map(t => { let checks; try { checks = t.run(); } catch (e) { checks = [false]; } return { name: t.name, pass: checks.every(Boolean), checks }; }); }
 
-  const OMA = { PROVISIONAL, TH, CELL, REQ_COORD, REQ_MECH, RULES, INDICATORS, FRAMEWORKS, COVERAGE, SOURCE_TYPES, TIER_NAME, LEVELS, guessType, tierOfType, confidence, cellOf, diagnose, runTests };
+  const OMA = { SCALE, ANCHORS, MOI, MIDDLE_COUNTS_AS_HIGH, UNC, CELL, TI3_OF, TI3_NAME, ENV_SECTORS, RULES, OPTION_SETS, RULE_FW, INDICATORS, SD6_VALUES, FRAMEWORKS, COVERAGE,
+    SOURCE_TYPES, TIER_NAME, LEVELS, guessType, tierOfType, confidence, cellOf, bandMoi, diagnose, runTests };
   root.OMA = OMA;
   if (typeof module !== 'undefined' && module.exports) module.exports = OMA;
 })(typeof window !== 'undefined' ? window : globalThis);

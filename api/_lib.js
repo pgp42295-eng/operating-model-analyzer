@@ -306,9 +306,9 @@ export function validateExtraction(ext, docs, web) {
 }
 
 // =====================================================================
-// MODEL 1: evidence-pack extraction (SD1–SD7, EU1–EU6, TI1–TI6)
+// MODEL 1: evidence-pack extraction (mid-term report, Appendices A and B)
 // =====================================================================
-const EV_SHAPE = '{"source":"S1","location":"p. 12","statement":"verbatim quote, max 40 words","classification":"fact|company_claim|third_party_claim|inference"}';
+const EV = '{"source":"S1","location":"p. 12","statement":"verbatim quote, max 40 words","classification":"fact|company_claim|third_party_claim|inference"}';
 export function packPrompt(ctx, sources) {
   const C = ctx || {};
   const ctxLines = [
@@ -316,55 +316,57 @@ export function packPrompt(ctx, sources) {
     ['Ownership structure', C.ownership], ['Business model', C.model], ['Life-cycle stage', C.lifecycle], ['Stated strategy', C.strategy], ['Main organizational concern', C.concern]
   ].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('\n');
   const src = sources.map(s => `=== SOURCE ${s.id} | ${s.typeLabel || s.type || 'document'} | "${s.name}" ===\n${s.text}`).join('\n\n');
-  return `You are the evidence-extraction stage of the "Operating Model Analyzer". Your ONLY job is to extract evidence from the SOURCES and rate indicators against the anchors. Fixed rules outside your control will do all diagnosis; do not judge fit and do not recommend anything.
+  return `You are the evidence-extraction stage of the "Operating Model Analyzer". Extract evidence from the SOURCES and rate indicators on the fixed scales below. Fixed rules outside your control do all diagnosis: do not judge fit and do not recommend anything.
 
-COMPANY CONTEXT (provided by the user; context only, not evidence):
+COMPANY CONTEXT (from the user's Company Context Form; context only, NOT evidence):
 ${ctxLines}
 
 SOURCES (the ONLY permitted evidence; "[page N]" marks PDF pages):
 ${src}
 
 STRICT RULES
-1. Use ONLY the sources. Never use background knowledge, even if you are sure it is true. No evidence → value null, and say in "missing" what public evidence would settle it.
-2. Every evidence item: "source" = a source ID (S1, S2…); "location" = the page from the nearest preceding [page N] marker ("p. N"), or a section name; "statement" = a VERBATIM quote; "classification": fact (verifiable: filings, figures, reported changes), company_claim (the company's own assertion), third_party_claim (news, analysts, industry reports), inference (your interpretation; use sparingly).
-3. If sources disagree, keep BOTH quotes in evidence and describe the disagreement in "conflict" (sources and dates).
-4. Max 4 evidence items per indicator. Ratings 1–5 describe DEGREE, not quality.
+1. Use ONLY the sources. Never use background knowledge. If the sources do not support a rating, the value is null ("Insufficient evidence") and "missing" says what public evidence would settle it. Never score missing evidence as Low.
+2. Every evidence item: "source" = a source ID (S1, S2…); "location" = page from the nearest preceding [page N] marker ("p. N") or a section; "statement" = a VERBATIM quote; "classification": fact (verifiable from a regulated, audited or independent source, e.g. segment structure, figures), company_claim (the firm's own description or intention, e.g. "we empower local teams"), third_party_claim (an independent observer's characterization), inference (a conclusion drawn by applying theory; use sparingly).
+3. If sources conflict, keep BOTH quotes and describe the conflict in "conflict" (sources, dates). Prefer the higher-tier, more recent, more specific source.
+4. Absence is not evidence: no mention of a role does not mean it is absent; leave it null.
+5. Max 4 evidence items per indicator.
 
-FRAMEWORK A – STRUCTURAL DIMENSIONS
-SD1 Formalization: 1 few written rules, high discretion … 5 extensive written procedures, manuals, standard processes.
-SD2 Specialization: 1 broad overlapping roles … 5 narrow specialized roles and specialist departments.
-SD3 Hierarchy of authority: 1 flat, few levels, wide spans … 5 tall, many levels, layered approvals.
-SD4 Complexity: 1 few units, levels, locations … 5 many departments, levels and locations.
-SD5 Centralization: 1 key decisions delegated to units … 5 key decisions held at top / HQ.
-SD6 Grouping: functional | divisional | geographic | matrix | horizontal | network | hybrid. If different parts use different groupings, list them in "parts".
-SD7 Linkage (horizontal coordination ladder): 1 information systems / rules only; 2 liaison roles; 3 task forces; 4 full-time integrators (brand, category, project managers); 5 permanent cross-functional teams.
-FRAMEWORK B – ENVIRONMENTAL UNCERTAINTY
-EU1 Complexity: 1 few, similar external elements … 5 many, dissimilar (markets, regulators, competitors, technologies).
-EU2 Dynamism: 1 stable, predictable … 5 rapid, unpredictable change.
-EU3 Financial resources: 1 abundant / self-funded … 5 scarce or highly dependent on outside funders.
-EU5 Observed responses to uncertainty: 1 none … 5 extensive buffering, boundary spanning, integrating roles, planning and forecasting. Name them in "responses".
-EU6 Sub-environments: business segments whose environments differ; rate EU1 and EU2 for each separately.
-FRAMEWORK C – THOMPSON'S INTERDEPENDENCE
-TI1 Units: the key departments, business units, shared-service centres and external partners / outsourcers (external: true).
-TI2 For each important PAIR of units that work together: interdependence type pooled | sequential | reciprocal.
-TI4 Observed coordination for that pair, same 1–5 ladder as SD7, with the mechanisms named.
-TI5 Are the two units in the same grouping? yes | no | unknown.
-TI6 Failure signals: quotes showing delays, rework, conflict, silos or missed handoffs between them.
+SCALES (value 1, 2 or 3; Appendix A)
+SD1 Formalization: 1 few written rules beyond legal minimum, broad role descriptions | 2 core processes documented, some certified systems | 3 most activities governed by written procedures, manuals, certified systems.
+SD2 Specialization: 1 broad, multi-role jobs, team-based titles | 2 mix of broad and narrow roles | 3 narrow, single-task roles, many distinct functions.
+SD3 Hierarchy: count visible management layers below the CEO in "layers" (number) if possible; 1 ≤3 layers | 2 4–5 | 3 ≥6.
+SD4 Complexity: 1 few units, one country, few sites | 2 several units or regions | 3 many units, many countries and sites.
+SD5 Centralization (rate overall AND per decision type in "decisions": pricing, capital expenditure, hiring, portfolio, marketing…; mark market_facing true for pricing, portfolio, marketing, local product decisions): 1 decided at unit or local level | 2 shared or tiered approval | 3 reserved for headquarters or board.
+SD6 Grouping: functional | divisional | geographic | matrix | virtual network | holacracy | hybrid (list the parts and their grouping in "parts").
+SD7 Linkage (highest rung present): 1 none or information systems only | 2 liaison roles or task forces | 3 integrators, cross-functional teams or relational coordination.
+EU1 Environmental complexity: list each material external sector evidenced in "sectors", choosing from: industry, raw materials, market, human resources, international, government, natural, sociocultural, economic conditions, technology, financial resources. Value: 1 ≤3 similar sectors | 2 4–5 sectors | 3 ≥6 dissimilar sectors.
+EU2 Dynamism: 1 change slow and predictable | 2 periodic or partially predictable | 3 frequent, unpredictable change.
+EU3 Financial resources: 1 abundant | 2 adequate | 3 scarce.
+EU5 Responses observed (boundary spanning, buffering, integrating roles, planning and forecasting units; list them in "responses"): 1 none evidenced | 2 few | 3 many.
+EU6 Sub-environment variation: "uniform" or "varied". If varied, list segments with their own EU1 and EU2 values.
+STRAT Stated strategy of local responsiveness in the sources: true | false | null.
+TI1 Units: main units and shared-service centres; external partners or outsourcers with external: true.
+TI2 For each KEY pair of units, classify with this decision tree (Appendix B): (1) Does work, material or information pass from X to Y as an input? No → "pooled" (they share only resources, brand or capital). Yes → (2) Does Y's output also return to X and change X's work in the same task cycle (joint design, iterative planning, shared customer solution)? Yes → "reciprocal", No → "sequential". (3) If evidence supports two types, record the higher one and classify its evidence as inference.
+TI4 Observed coordination per pair (highest rung): 1 rules / standardization | 2 plans, schedules, scheduled meetings, task forces | 3 mutual adjustment: integrators, teams, relational coordination.
+TI5 Grouping alignment per pair: "aligned" (share a reporting line, leadership forum or location) | "partially aligned" | "split".
+TI6 Failure signals per pair: "none" | "some" | "repeated" (delays, duplicated effort, launch failures, restructurings citing silos or handover problems), with quotes.
 
 Return ONLY JSON:
 {"company_overview":"2-3 sentences from the sources only","as_of":"period the evidence describes",
-"source_meta":[{"source":"S1","publisher":"…","date":"…"}],
-"ind":{"SD1":{"value":4,"rationale":"…","evidence":[${EV_SHAPE}],"conflict":"","missing":""},
- "SD2":{…},"SD3":{…},"SD4":{…},"SD5":{…},
- "SD6":{"value":"hybrid","parts":[{"part":"…","grouping":"functional"}],"rationale":"…","evidence":[…],"conflict":"","missing":""},
- "SD7":{…},"EU1":{…},"EU2":{…},"EU3":{…},"EU5":{"value":3,"responses":["…"],"rationale":"…","evidence":[…],"conflict":"","missing":""}},
-"segments":[{"name":"…","EU1":{"value":4,"evidence":[…]},"EU2":{"value":5,"evidence":[…]}}],
-"units":[{"name":"…","kind":"department|business unit|shared services|region|external partner","external":false,"evidence":[…]}],
-"pairs":[{"a":"unit name","b":"unit name","type":"reciprocal","type_evidence":[…],"observed":2,"mechanisms":"…","observed_evidence":[…],"grouped":"no","grouped_evidence":[…],"failure_signals":[…],"conflict":""}],
+"source_meta":[{"source":"S1","publisher":"…","date":"YYYY or YYYY-MM"}],
+"ind":{"SD1":{"value":2,"rationale":"…","evidence":[${EV}],"conflict":"","missing":""},
+ "SD2":{…},"SD3":{"value":2,"layers":4,…},"SD4":{…},
+ "SD5":{"value":3,"decisions":[{"decision":"Pricing","value":3,"market_facing":true,"evidence":[…]}],"rationale":"…","evidence":[…],"conflict":"","missing":""},
+ "SD6":{"value":"hybrid","parts":[{"part":"…","grouping":"geographic"}],…},"SD7":{…},
+ "EU1":{"value":3,"sectors":[{"sector":"market","evidence":[…]}],…},"EU2":{…},"EU3":{…},
+ "EU5":{"value":2,"responses":["…"],…},"EU6":{"value":"varied",…},"STRAT":{"value":true,"evidence":[…]}},
+"segments":[{"name":"…","EU1":{"value":3,"evidence":[…]},"EU2":{"value":2,"evidence":[…]}}],
+"units":[{"name":"…","kind":"business unit|department|shared services|region|external partner","external":false,"evidence":[…]}],
+"pairs":[{"a":"unit","b":"unit","type":"reciprocal","type_evidence":[…],"observed":1,"mechanisms":"…","observed_evidence":[…],"grouped":"split","grouped_evidence":[…],"signals":"some","failure_signals":[…],"conflict":""}],
 "evidence_gaps":["…"]}`;
 }
 
-// Flatten, verify and number every evidence item; work out page numbers from the source text.
+// Flatten, verify and number every evidence item; find page numbers from the source text.
 export function buildPack(raw, sources) {
   const S = new Map(sources.map(s => [s.id.toLowerCase(), s]));
   const pagesOf = new Map();
@@ -380,10 +382,9 @@ export function buildPack(raw, sources) {
   const take = (list, code, scope) => {
     const ids = [];
     for (const e of Array.isArray(list) ? list : []) {
-      if (!e || !e.statement && !e.text) continue;
-      const raw = String(e.source || '').trim();
-      const m = raw.match(/\bS\d+\b/i);
-      const s = S.get((m ? m[0] : raw).toLowerCase());
+      if (!e || !(e.statement || e.text)) continue;
+      const rawS = String(e.source || '').trim(); const m = rawS.match(/\bS\d+\b/i);
+      const s = S.get((m ? m[0] : rawS).toLowerCase());
       if (!s) { audit.rejected++; continue; }
       const statement = String(e.statement || e.text).trim().slice(0, 600);
       const k = s.id + '|' + norm(statement);
@@ -391,47 +392,58 @@ export function buildPack(raw, sources) {
       let page = null, verbatim = false;
       for (const p of pagesOf.get(s.id)) if (isVerbatim(statement, p.hay)) { verbatim = true; page = p.page; break; }
       const cls = ['fact', 'company_claim', 'third_party_claim', 'inference'].includes(e.classification) ? e.classification : 'inference';
-      const item = { id: 'E' + (register.length + 1), source: s.id, location: page ? 'p. ' + page : (String(e.location || '').slice(0, 40) || (s.kind === 'web' ? 'web page' : 'document')) + (verbatim ? '' : ' (reported)'),
-        statement, classification: verbatim ? cls : 'inference', verbatim, indicators: code ? [code] : [], scope: scope || 'Organization' };
+      const loc = page ? 'p. ' + page : (String(e.location || '').slice(0, 40) || (s.kind === 'web' ? 'web page' : 'document')) + (verbatim ? '' : ' (reported)');
+      const item = { id: 'E' + String(register.length + 1).padStart(2, '0'), source: s.id, location: loc, statement, classification: verbatim ? cls : 'inference', verbatim, indicators: code ? [code] : [], scope: scope || 'Organization' };
       if (!verbatim) audit.paraphrased++;
       key.set(k, register.length); register.push(item); ids.push(item.id); audit.kept++;
     }
     return ids;
   };
-  const r = raw || {}; const ind = {}; const RI = r.ind || {};
-  for (const code of ['SD1', 'SD2', 'SD3', 'SD4', 'SD5', 'SD6', 'SD7', 'EU1', 'EU2', 'EU3', 'EU5']) {
-    const x = RI[code] || {};
-    const ev = take(x.evidence, code);
-    let value = x.value ?? null;
-    if (code === 'SD6') value = typeof value === 'string' ? value.toLowerCase() : null; else value = typeof value === 'number' ? value : (value !== null && !isNaN(+value) ? +value : null);
+  const r = raw || {}; const RI = r.ind || {}; const ind = {};
+  const n3 = v => { const x = typeof v === 'number' ? v : (v !== null && v !== undefined && v !== '' && !isNaN(+v) ? +v : null); return x === 1 || x === 2 || x === 3 ? x : null; };
+  for (const code of ['SD1', 'SD2', 'SD3', 'SD4', 'SD5', 'SD7', 'EU1', 'EU2', 'EU3', 'EU5']) {
+    const x = RI[code] || {}; const ev = take(x.evidence, code); let value = n3(x.value);
     if (value !== null && !ev.length) { value = null; audit.cleared.push(code); }
-    ind[code] = { value, ev, rationale: String(x.rationale || ''), conflict: String(x.conflict || ''), missing: String(x.missing || (value === null ? 'No evidence found in the sources.' : '')),
-      ...(code === 'SD6' ? { parts: Array.isArray(x.parts) ? x.parts.filter(p => p && p.part).map(p => ({ part: String(p.part), grouping: String(p.grouping || '').toLowerCase() })) : [] } : {}),
-      ...(code === 'EU5' ? { responses: Array.isArray(x.responses) ? x.responses.map(String).slice(0, 8) : [] } : {}) };
+    const o = { value, ev, rationale: String(x.rationale || ''), conflict: String(x.conflict || ''), missing: String(x.missing || (value === null ? 'No evidence found in the sources.' : '')) };
+    if (code === 'SD3' && typeof x.layers === 'number' && ev.length) o.layers = x.layers;
+    if (code === 'SD5') o.decisions = (Array.isArray(x.decisions) ? x.decisions : []).slice(0, 8).map(d => ({ decision: String(d?.decision || 'Decision'), value: n3(d?.value), market_facing: !!d?.market_facing, ev: take(d?.evidence, 'SD5', 'Decision: ' + (d?.decision || '')), conflict: String(d?.conflict || '') })).filter(d => d.value && d.ev.length);
+    if (code === 'EU1') o.sectors = (Array.isArray(x.sectors) ? x.sectors : []).slice(0, 11).map(t => ({ sector: String(t?.sector || ''), ev: take(t?.evidence, 'EU1', 'Sector: ' + (t?.sector || '')) })).filter(t => t.sector && t.ev.length);
+    if (code === 'EU5') o.responses = Array.isArray(x.responses) ? x.responses.map(String).slice(0, 8) : [];
+    ind[code] = o;
   }
-  const segments = (Array.isArray(r.segments) ? r.segments : []).slice(0, 8).map(sg => {
-    const f = c => { const x = sg?.[c] || {}; const ev = take(x.evidence, 'EU6', 'Segment: ' + sg.name); let v = typeof x.value === 'number' ? x.value : null; if (v !== null && !ev.length) v = null; return { value: v, ev, conflict: String(x.conflict || '') }; };
-    return { name: String(sg?.name || 'Segment'), EU1: f('EU1'), EU2: f('EU2') };
-  }).filter(s => s.name);
-  const units = (Array.isArray(r.units) ? r.units : []).slice(0, 20).filter(u => u && u.name).map(u => ({ name: String(u.name), kind: String(u.kind || ''), external: !!u.external, ev: take(u.evidence, 'TI1', 'Unit: ' + u.name) }));
+  { const x = RI.SD6 || {}; const ev = take(x.evidence, 'SD6'); let v = typeof x.value === 'string' ? x.value.toLowerCase().trim() : null;
+    if (v === 'network') v = 'virtual network';
+    if (!['functional', 'divisional', 'geographic', 'matrix', 'virtual network', 'holacracy', 'hybrid'].includes(v)) v = null;
+    if (v && !ev.length) { v = null; audit.cleared.push('SD6'); }
+    ind.SD6 = { value: v, ev, parts: (Array.isArray(x.parts) ? x.parts : []).filter(p => p && p.part).map(p => ({ part: String(p.part), grouping: String(p.grouping || '').toLowerCase() })), rationale: String(x.rationale || ''), conflict: String(x.conflict || ''), missing: String(x.missing || '') }; }
+  { const x = RI.EU6 || {}; const ev = take(x.evidence, 'EU6'); let v = ['uniform', 'varied'].includes(String(x.value).toLowerCase()) ? String(x.value).toLowerCase() : null; if (v && !ev.length) v = null;
+    ind.EU6 = { value: v, ev, rationale: String(x.rationale || ''), conflict: String(x.conflict || ''), missing: String(x.missing || '') }; }
+  { const x = RI.STRAT || {}; const ev = take(x.evidence, 'STRAT'); let v = typeof x.value === 'boolean' ? x.value : null; if (v !== null && !ev.length) v = null;
+    ind.STRAT = { value: v, ev, rationale: String(x.rationale || ''), conflict: String(x.conflict || '') }; }
+  const segments = (Array.isArray(r.segments) ? r.segments : []).slice(0, 8).filter(sg => sg && sg.name).map(sg => {
+    const f = c => { const x = sg[c] || {}; const ev = take(x.evidence, 'EU6', 'Segment: ' + sg.name); let v = n3(x.value); if (v !== null && !ev.length) v = null; return { value: v, ev, conflict: String(x.conflict || '') }; };
+    return { name: String(sg.name), EU1: f('EU1'), EU2: f('EU2') };
+  });
+  const units = (Array.isArray(r.units) ? r.units : []).slice(0, 20).filter(u => u && u.name).map(u => ({ name: String(u.name), kind: String(u.kind || ''), external: !!u.external || /partner|outsourc|vendor|contract/i.test(String(u.kind || '')), ev: take(u.evidence, 'TI1', 'Unit: ' + u.name) }));
   const pairs = (Array.isArray(r.pairs) ? r.pairs : []).slice(0, 20).filter(p => p && p.a && p.b).map(p => {
     const sc = 'Pair: ' + p.a + ' ↔ ' + p.b;
     const type_ev = take(p.type_evidence, 'TI2', sc), observed_ev = take(p.observed_evidence, 'TI4', sc), grouped_ev = take(p.grouped_evidence, 'TI5', sc), signals_ev = take(p.failure_signals, 'TI6', sc);
     let type = ['pooled', 'sequential', 'reciprocal'].includes(String(p.type).toLowerCase()) ? String(p.type).toLowerCase() : null; if (type && !type_ev.length) type = null;
-    let observed = typeof p.observed === 'number' ? p.observed : null; if (observed !== null && !observed_ev.length) observed = null;
-    let grouped = ['yes', 'no'].includes(String(p.grouped).toLowerCase()) ? String(p.grouped).toLowerCase() : 'unknown'; if (grouped !== 'unknown' && !grouped_ev.length) grouped = 'unknown';
-    return { a: String(p.a), b: String(p.b), type, type_ev, observed, observed_ev, mechanisms: String(p.mechanisms || ''), grouped, grouped_ev, signals_ev, conflict: String(p.conflict || '') };
+    let observed = n3(p.observed); if (observed !== null && !observed_ev.length) observed = null;
+    let grouped = ['aligned', 'partially aligned', 'split'].includes(String(p.grouped).toLowerCase()) ? String(p.grouped).toLowerCase() : null; if (grouped && !grouped_ev.length) grouped = null;
+    let signals = ['none', 'some', 'repeated'].includes(String(p.signals).toLowerCase()) ? String(p.signals).toLowerCase() : null; if ((signals === 'some' || signals === 'repeated') && !signals_ev.length) signals = null;
+    return { a: String(p.a), b: String(p.b), type, type_ev, observed, observed_ev, mechanisms: String(p.mechanisms || ''), grouped, grouped_ev, signals, signals_ev, conflict: String(p.conflict || '') };
   });
   const meta = {}; for (const m of Array.isArray(r.source_meta) ? r.source_meta : []) { const id = String(m?.source || '').toUpperCase(); if (S.has(id.toLowerCase())) meta[id] = { publisher: String(m.publisher || ''), date: String(m.date || '') }; }
   return { company_overview: String(r.company_overview || ''), as_of: String(r.as_of || ''), source_meta: meta, register, ind, segments, units, pairs, evidence_gaps: Array.isArray(r.evidence_gaps) ? r.evidence_gaps.map(String).slice(0, 12) : [], audit };
 }
 
 export function altPrompt(ctx, findings) {
-  return `You are the recommendation stage of the "Operating Model Analyzer" (organization design, Daft & Uppal). Fixed rules have produced the findings below from extracted evidence. For EACH finding, propose at least TWO genuinely different organizational design alternatives that fit THIS company's context. Never recommend one universal structure; never add facts about the company that are not in the findings or context. State assumptions and what further information is needed.
+  return `You are the recommendation stage of the "Operating Model Analyzer" (organization design, Daft & Uppal). Fixed rules (Appendix C) produced the findings below. For EACH finding, give at least TWO design alternatives, drawn from that finding's "options" (the rule's option set, Appendix D) and made specific to THIS company's context. Never recommend one universal structure. Never add facts about the company that are not in the findings or context. Where the finding is tentative or a possible gap, say what internal evidence should be checked first.
 
 COMPANY CONTEXT: ${JSON.stringify(ctx)}
 FINDINGS: ${JSON.stringify(findings)}
 
 Return ONLY JSON:
-{"recommendations":[{"finding":"F3","alternatives":[{"change":"specific design change (structure, decision rights, linkage mechanism, grouping…)","benefits":"…","risks":"risks and trade-offs","assumptions":"assumptions and further information needed"},{…}]}]}`;
+{"recommendations":[{"finding":"F3","alternatives":[{"option":"the option-set item used","change":"the specific organizational change for this company","benefits":"expected benefits","risks":"risks and trade-offs","assumptions":"assumptions and further information needed"},{…}]}]}`;
 }
