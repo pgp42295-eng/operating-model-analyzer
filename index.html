@@ -193,7 +193,12 @@ details.tr>summary{cursor:pointer;color:var(--acc2);font-weight:600;font-size:14
 .rec{border-top:1px solid var(--rule);padding-top:16px;margin-top:16px}
 .rec h3{font-size:22px}
 .prob{font-size:15px;margin-top:8px}
-.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px;align-items:center}
+.verd{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:20px}
+.verd>div{background:var(--bg);border:1px solid var(--rule);border-radius:6px;padding:14px;display:grid;gap:6px;align-content:start;font-size:14px}
+.verd b{font-family:"Sofia Sans Condensed",sans-serif;font-size:26px;line-height:1.05}
+.verd .vo{border:2px solid var(--ink)}
+@media(max-width:900px){.verd{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){.verd{grid-template-columns:minmax(0,1fr)}}
 footer{font-size:13px;color:var(--mute)}
 </style>
 <main id="res" hidden></main>
@@ -210,6 +215,7 @@ footer{font-size:13px;color:var(--mute)}
 <footer class="band"><div class="wrap">Operating Model Analyzer · Model 1 · DWO group project, Group 7, IIM Lucknow. Transparent diagnostic indices for consulting discussion, not validated measurements. Constructs follow Daft &amp; Uppal, <i>Organization Theory and Design</i>, 2nd ed.</div></footer>
 
 <script src="engine.js"></script>
+<script src="report.js"></script>
 <script>
 {
 const O=window.OMA;
@@ -324,6 +330,8 @@ function render(){const L=last;if(!L)return;const{c,pack,dg}=L;const R=$('#res')
  const ctxRows=[['Industry',c.ind],['Revenue',c.revenue],['Employees',c.employees],['Geography',c.geo],['Ownership',c.ownership],['Business model',c.model],['Life-cycle stage',c.lifecycle],['Stated strategy',c.strategy],['Main concern',c.concern]].filter(x=>x[1]);
  h+=`<section class="band hero" id="s1"><div class="wrap"><h2>${esc(headline)}</h2><p style="max-width:80ch">${esc(pack.company_overview||'')}</p>
  <div class="kpis"><div class="kpi"><div class="v">${cnt('Misfit')}</div><div class="l">Misfits</div></div><div class="kpi"><div class="v">${cnt('Gap')}</div><div class="l">Gaps</div></div><div class="kpi"><div class="v">${cnt('Tension')}</div><div class="l">Tensions</div></div><div class="kpi"><div class="v">${cnt('Fit')}</div><div class="l">Fits</div></div><div class="kpi"><div class="v">${cnt('Evidence needed')}</div><div class="l">Rules not run (R0)</div></div><div class="kpi"><div class="v">${Math.round(dg.coverage*100)}%</div><div class="l">Indicators rated</div></div></div>
+ <div class="verd"><div class="vo"><span class="muted">Overall operating model</span><b>${pill(dg.overall.verdict==='Partial fit'?'Gap':dg.overall.verdict==='Insufficient evidence'?'Evidence needed':dg.overall.verdict).replace(/>[^<]*</,'>'+esc(dg.overall.verdict)+'<')}</b><span>${esc(dg.overall.text)}</span></div>${['A','B','C'].map(k=>{const v=dg.verdicts[k];return `<div class="vc"><span class="muted">Framework ${k} · ${esc(v.framework)}</span><b>${esc(v.category)}</b><span>${esc(v.detail)}</span><span>${pill(v.fit==='Insufficient evidence'?'Evidence needed':v.fit).replace(/>[^<]*</,'>'+esc(v.fit)+'<')} ${cf(v.confidence)}</span></div>`}).join('')}</div>
+ <div class="acts"><button type="button" class="btn primary" id="pdf1">Download PDF report</button><span id="pdfMsg1" aria-live="polite"></span></div>
  ${ctxRows.length?`<div class="scroll" style="margin-top:18px"><table class="t"><tbody>${ctxRows.map(([k,v])=>`<tr><th style="width:12rem">${k}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>`:''}
  <p class="muted" style="font-size:14px">Evidence period: ${esc(pack.as_of||'not stated')} · ${L.sources.length} sources · ${pack.register.length} register entries · Run ${esc(L.when)}${L.cut?' · long documents: most relevant pages selected ('+L.sources.filter(s=>s.picked).map(s=>s.id+' '+s.picked.kept+' of '+s.picked.total).join(', ')+')':''}. Context modifiers: ${dg.compliance?'regulated / safety-critical sector':'not regulated'}${dg.service?', service firm':''}.</p>
  ${pack.audit?`<div class="banner">Source check: ${pack.audit.kept} entries kept${pack.audit.rejected?`, <strong>${pack.audit.rejected} rejected</strong> for not citing a supplied source`:''}${pack.audit.paraphrased?`, ${pack.audit.paraphrased} not found verbatim (tagged Inference)`:''}${pack.audit.cleared.length?`. Ratings removed for lack of valid evidence: ${esc(pack.audit.cleared.join(', '))}`:''}.</div>`:''}</div></section>`;
@@ -364,15 +372,21 @@ function render(){const L=last;if(!L)return;const{c,pack,dg}=L;const R=$('#res')
  <h3 style="font-size:20px;margin:16px 0 8px">Additional evidence needed</h3><ul>${[...dg.findings.filter(f=>f.type==='Evidence needed').map(f=>f.statement),...(pack.evidence_gaps||[])].map(g=>`<li>${esc(g)}</li>`).join('')||'<li>None.</li>'}</ul></div>
  <div><h3 style="font-size:20px;margin-bottom:8px">Judgement points (Section 8)</h3><ul><li>Weigh sub-environments and hybrid units</li><li>Decide whether high formalization is compliance-driven or a genuine rigidity</li><li>Resolve conflicting sources and borderline ratings</li><li>Choose among alternatives (strategy, culture, politics, sequencing)</li><li>Verify any gap that rests on non-evidence</li></ul>
  <h3 style="font-size:20px;margin:16px 0 8px">Internal evidence a manager would need</h3><p style="font-size:15px">Delegation matrices, process maps, meeting cadences and decision logs. Secondary data cannot show informal power, undocumented workarounds, communication quality or employee perceptions.</p></div></div>
- <div class="acts"><button type="button" class="btn" id="dl">Download report (.html)</button><button type="button" class="btn" id="cp">Copy summary</button><button type="button" class="btn" id="again">New diagnostic</button><span id="actMsg" aria-live="polite"></span></div></div></section>`;
+ <div class="acts"><button type="button" class="btn primary" id="pdf2">Download PDF report</button><button type="button" class="btn" id="dl">Download report (.html)</button><button type="button" class="btn" id="cp">Copy summary</button><button type="button" class="btn" id="again">New diagnostic</button><span id="actMsg" aria-live="polite"></span></div></div></section>`;
  h+=`<section class="band sec" id="s10" style="background:var(--panel)"><div class="wrap"><h2>Method: rules, option sets and confidence</h2>
  <h3 style="font-size:20px;margin-bottom:8px">Appendix C · Cross-framework decision rules</h3><div class="scroll"><table class="t"><thead><tr><th>Rule</th><th>Condition</th><th>Output label</th></tr></thead><tbody>${O.RULES.map(r=>`<tr><td><b>${r.id}</b></td><td>${esc(r.cond)}</td><td>${esc(r.out)}</td></tr>`).join('')}</tbody></table></div>
  <h3 style="font-size:20px;margin:18px 0 8px">Appendix D · Option sets</h3><div class="scroll"><table class="t"><tbody>${Object.entries(O.OPTION_SETS).sort().map(([k,v])=>`<tr><td><b>${k}</b></td><td>${esc(v.join(' · '))}</td></tr>`).join('')}</tbody></table></div>
  <p style="font-size:15px"><strong>Confidence (Section 5).</strong> High: two or more independent sources, at least one from Tier 1 or 3. Medium: one credible source, or consistent company claims. Low: inference or Tier 4 only. Claims about practices cannot by themselves produce High; TI2 is capped at Medium unless a case or third party confirms it; conflicting sources are both kept and lower confidence one level. A finding's confidence is the lowest among its triggering ratings. <strong>Engine choices not specified in the report:</strong> the middle categories of EU1 and EU2 are placed on the lower side of the 2×2 (flagged for judgement); TI6 Some/Repeated raises a gap finding's confidence one level, and Repeated lowers a Fit finding's confidence one level.</p></div></section>`;
  R.innerHTML=h;
  R.querySelectorAll('select[data-src]').forEach(sel=>sel.addEventListener('change',()=>{const s=last.sources.find(x=>x.id===sel.dataset.src);s.type=sel.value;s.tier=O.tierOfType(sel.value);last.dg=O.diagnose(last.pack,last.sources,last.c);render();try{localStorage.setItem(KEY,JSON.stringify(last))}catch(e){}document.getElementById('s2').scrollIntoView?.()}));
- $('#dl').addEventListener('click',download);$('#cp').addEventListener('click',copySum);$('#again').addEventListener('click',()=>{window.scrollTo({top:0,behavior:'smooth'});$('#org').focus()});
+ $('#dl').addEventListener('click',download);$('#pdf1').addEventListener('click',()=>downloadPdf('#pdfMsg1'));$('#pdf2').addEventListener('click',()=>downloadPdf('#actMsg'));$('#cp').addEventListener('click',copySum);$('#again').addEventListener('click',()=>{window.scrollTo({top:0,behavior:'smooth'});$('#org').focus()});
 }
+
+/* ---------- PDF report ---------- */
+async function downloadPdf(msgSel){const m=$(msgSel);m.textContent='Building PDF…';
+ try{await loadScript('/vendor/jspdf.umd.min.js');await loadScript('/vendor/jspdf.plugin.autotable.min.js');
+  const doc=window.OMA_PDF(window.jspdf.jsPDF,last,O);const name=(last.c.org.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'')||'organization')+'-operating-model-report.pdf';doc.save(name);m.textContent='PDF downloaded.'}
+ catch(e){m.innerHTML='<span class="err">Could not build the PDF: '+esc(e.message||e)+'</span>'}}
 
 /* ---------- report, copy, validation ---------- */
 function reportHtml(){const R=$('#res').cloneNode(true);R.querySelectorAll('.acts,.nav').forEach(x=>x.remove());R.querySelectorAll('details').forEach(d=>d.setAttribute('open',''));R.querySelectorAll('select').forEach(s=>{const sp=document.createElement('span');sp.textContent=s.options[s.selectedIndex]?.text||'';s.replaceWith(sp)});

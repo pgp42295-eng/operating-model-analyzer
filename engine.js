@@ -361,7 +361,28 @@
     const priorities = F.filter(f => f.type in sev).sort((a, b) => sev[a.type] - sev[b.type] || (st[a.status] ?? 2) - (st[b.status] ?? 2) || lvl(b.confidence) - lvl(a.confidence));
     const counts = {}; F.forEach(f => { counts[f.type] = (counts[f.type] || 0) + 1; });
 
-    return { I, moi, moiLabel, moiIn, moiConf, eu4, cellInfo: eu4 ? CELL[eu4] : null, segments, units, pairs, hybrid, compliance, sd1Compliance, service,
+    // ---------- final classification per framework (summary of the rule outputs above; adds no new rule) ----------
+    const byRules = ids => F.filter(f => ids.some(r => String(f.rule).split('/').includes(r)));
+    const fitOf = list => { const t = list.map(f => f.type); return t.includes('Misfit') ? 'Misfit' : t.includes('Gap') ? 'Gap' : t.includes('Tension') ? 'Tension' : t.includes('Fit') ? 'Fit' : 'Insufficient evidence'; };
+    const confOf = list => { const x = list.filter(f => f.type !== 'Evidence needed'); return x.length ? minConf(x.map(f => f.confidence)) : 'Insufficient evidence'; };
+    const fA = byRules(['R1', 'R2', 'R6']), fB = byRules(['R1', 'R2', 'R5', 'R8']), fC = byRules(['R3', 'R4', 'R7']);
+    const typed = pairs.filter(p => p.type);
+    const dom = typed.some(p => p.type === 'reciprocal') ? 'reciprocal' : typed.some(p => p.type === 'sequential') ? 'sequential' : typed.length ? 'pooled' : null;
+    const r3 = F.filter(f => f.rule === 'R3'), r4 = F.filter(f => f.rule === 'R4');
+    const coord = r3.some(f => f.type === 'Misfit' || f.type === 'Gap') ? 'Under-coordinated' : r4.length ? 'Over-coordinated' : r3.some(f => f.type === 'Fit') ? 'Adequately coordinated' : 'Coordination not determined';
+    const verdicts = {
+      A: { framework: 'Structural Dimensions', category: moi === null ? 'Not determined' : moiLabel, detail: `Mechanistic–Organic Index ${moi ?? 'not computable'}${I.SD6.value ? '; grouping ' + I.SD6.value + (hybrid ? ' (hybrid)' : '') : ''}`, fit: fitOf(fA), confidence: confOf(fA), rules: 'R1, R2, R6' },
+      B: { framework: 'Environmental Uncertainty', category: eu4 ? eu4 + ' uncertainty' : 'Not determined', detail: eu4 ? `${CELL[eu4].name}${I.EU4.notched ? ', raised one notch (EU3 Scarce)' : ''}${I.EU6.value === 'varied' ? '; segments vary' : ''}` : 'EU1 and EU2 needed', fit: fitOf(fB), confidence: confOf(fB), rules: 'R1, R2, R5, R8' },
+      C: { framework: "Thompson's Interdependence", category: dom ? cap(dom) + ' interdependence' : 'Not determined', detail: `${coord}${typed.length ? '; ' + typed.length + ' key pair' + (typed.length > 1 ? 's' : '') + ' classified' : ''}`, fit: fitOf(fC), confidence: confOf(fC), rules: 'R3, R4, R7' }
+    };
+    const ran = F.filter(f => f.type !== 'Evidence needed');
+    const overall = coverage < 0.4 || !ran.length ? { verdict: 'Insufficient evidence', text: 'Too few indicators could be rated for an overall judgement.' }
+      : F.some(f => f.type === 'Misfit') ? { verdict: 'Misfit', text: 'At least one rule found the design contradicting what its environment or interdependence requires.' }
+      : F.some(f => f.type === 'Gap' || f.type === 'Tension') ? { verdict: 'Partial fit', text: 'No misfit, but gaps or tensions need attention.' }
+      : { verdict: 'Fit', text: 'Every rule that could be run found the design consistent with its contingencies.' };
+    overall.confidence = confOf(F.filter(f => f.type === overall.verdict || (overall.verdict === 'Partial fit' && (f.type === 'Gap' || f.type === 'Tension')) || overall.verdict === 'Fit'));
+
+    return { verdicts, overall, I, moi, moiLabel, moiIn, moiConf, eu4, cellInfo: eu4 ? CELL[eu4] : null, segments, units, pairs, hybrid, compliance, sd1Compliance, service,
       findings: F, priorities, counts, coverage, covList, flags, reg, tiers };
   }
 
