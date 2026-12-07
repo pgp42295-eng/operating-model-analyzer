@@ -92,7 +92,7 @@
     h2('Evidence base');
     table(['ID', 'Source', 'Type', 'Tier', 'Publisher · date', 'Pages used', 'Entries'], L.sources.map(s => { const m = (pack.source_meta || {})[s.id] || {}; return [s.id, trunc(s.name, 70), (O.SOURCE_TYPES.find(t => t[0] === s.type) || [, 'Other'])[1], 'T' + (dg.tiers[s.id] || 3), [m.publisher, m.date].filter(Boolean).join(' · ') || '–', s.picked ? `${s.picked.kept} of ${s.picked.total} (most relevant)` : 'All', String(pack.register.filter(e => e.source === s.id).length)]; }),
       { at: { columnStyles: { 0: { cellWidth: 26 }, 3: { cellWidth: 30 }, 6: { cellWidth: 42, halign: 'right' } } } });
-    para(`Evidence coverage: ${Math.round(dg.coverage * 100)}% of scored indicators rated. Context modifiers: ${dg.compliance ? 'regulated / safety-critical sector' : 'not a regulated sector'}${dg.service ? '; service firm' : ''}.`, { size: 9.5, color: MUTE });
+    para(`Evidence coverage: ${Math.round(dg.coverage * 100)}% of scored indicators rated. Context modifiers: ${dg.compliance ? 'regulated / safety-critical sector' : 'not a regulated sector'}${dg.service ? '; service firm' : ''}.${pack.engine ? ' Evidence extracted by ' + pack.engine + '.' : ''}${L.recEngine ? ' Alternatives written by ' + L.recEngine + '.' : ''}`, { size: 9.5, color: MUTE });
 
     // ---------------- 2 final classification ----------------
     h1('2', 'Final classification');

@@ -46,10 +46,63 @@ export async function callClaude({ system, prompt, tools, max_tokens = 8000 }) {
 // ---------- provider-neutral text generation ----------
 // Free path: Google Gemini API free tier (GEMINI_API_KEY). Paid alternative: Anthropic (ANTHROPIC_API_KEY).
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
-export async function callLLM({ system, prompt, max_tokens = 8000 }) {
-  if (process.env.GEMINI_API_KEY) return callGemini({ system, prompt, max_tokens });
-  const r = await callClaude({ system, prompt, max_tokens });
-  return textOf(r.content);
+// Providers are tried in AI_ORDER (default "gemini,mistral"); the next one is used only when the
+// previous one is out of quota, overloaded or not configured. Returns { text, engine }.
+export async function callAI({ system, prompt, max_tokens = 8000 }) {
+  const order = (process.env.AI_ORDER || 'gemini,mistral').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+  const have = { gemini: !!process.env.GEMINI_API_KEY, mistral: !!process.env.MISTRAL_API_KEY, anthropic: !!process.env.ANTHROPIC_API_KEY };
+  const list = [...order.filter(p => have[p]), ...['gemini', 'mistral', 'anthropic'].filter(p => have[p] && !order.includes(p))];
+  if (!list.length) throw Object.assign(new Error('Server has no AI key. Add GEMINI_API_KEY or MISTRAL_API_KEY in Vercel > Settings > Environment Variables and redeploy.'), { status: 500 });
+  const errs = [];
+  for (const p of list) {
+    try {
+      if (p === 'gemini') { const r = await callGemini({ system, prompt, max_tokens }); return { text: r.text, engine: 'Gemini (' + r.model + ')' }; }
+      if (p === 'mistral') { const r = await callMistral({ system, prompt, max_tokens }); return { text: r.text, engine: 'Mistral (' + r.model + ')' }; }
+      const r = await callClaude({ system, prompt, max_tokens }); return { text: textOf(r.content), engine: 'Claude (' + MODEL + ')' };
+    } catch (e) {
+      errs.push(e);
+      if (!(e.status === 429 || e.status === 503 || e.status === 502 || e.retryable)) throw e; // a real error: report it
+    }
+  }
+  const e = errs[errs.length - 1];
+  throw Object.assign(new Error(errs.map(x => x.message).join(' | ')), { status: e?.status || 503 });
+}
+export async function callLLM(opts) { return (await callAI(opts)).text; }
+
+// ---------- Mistral (free "Experiment" plan works; 1 request per second) ----------
+async function callMistral({ system, prompt, max_tokens }) {
+  const key = process.env.MISTRAL_API_KEY;
+  const models = [...new Set([process.env.MISTRAL_MODEL || 'mistral-large-latest', 'mistral-medium-latest', 'mistral-small-latest'])];
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const start = Date.now(); const hit = [];
+  for (const model of models) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (Date.now() - start > 230000) break;
+      let r;
+      try {
+        r = await fetch('https://api.mistral.ai/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
+          body: JSON.stringify({ model, temperature: 0.2, max_tokens: Math.min(Math.max(max_tokens, 8000), 32000), response_format: { type: 'json_object' },
+            messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] })
+        });
+      } catch { await sleep(2000); continue; }
+      if (r.ok) {
+        const j = await r.json();
+        const c = j.choices?.[0]?.message?.content;
+        const text = Array.isArray(c) ? c.map(x => x.text || '').join('') : String(c || '');
+        if (text.trim()) return { text, model };
+        hit.push(model + ': empty answer'); break;
+      }
+      const t = await r.text();
+      if (r.status === 429) { if (attempt < 3) { await sleep(2500 * (attempt + 1)); continue; } hit.push(model + ': rate limit'); break; }
+      if (r.status >= 500) { if (attempt < 2) { await sleep(3000); continue; } hit.push(model + ': overloaded'); break; }
+      if (r.status === 401) throw Object.assign(new Error('Mistral rejected the API key (401). Check MISTRAL_API_KEY in Vercel.'), { status: 500 });
+      if (r.status === 400 || r.status === 404) { hit.push(model + ': ' + t.slice(0, 120)); break; } // e.g. prompt too long or model not on plan → next model
+      throw Object.assign(new Error(`Mistral API ${r.status}: ${t.slice(0, 300)}`), { status: 502 });
+    }
+  }
+  throw Object.assign(new Error('Mistral: ' + (hit.join('; ') || 'request failed') + '.'), { status: 503 });
 }
 
 // ---------- Gemini with free-tier resilience ----------
@@ -110,7 +163,7 @@ async function callGemini({ system, prompt, max_tokens }) {
         const j = await r.json();
         const parts = j.candidates?.[0]?.content?.parts || [];
         const text = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
-        if (text) return text;
+        if (text) return { text, model };
         hit.busy.push(model); break;
       }
       const t = await r.text();

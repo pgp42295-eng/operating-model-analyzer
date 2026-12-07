@@ -38,6 +38,8 @@ Pipeline:
 
 Free-tier notes: the Gemini free tier has per-minute and per-day request limits; if you see "free-tier limit reached", wait a minute. Google may use free-tier inputs to improve its products, which is another reason to upload public documents only (the project brief requires that anyway).
 
+**Free backup AI (recommended):** create a free Mistral key (console.mistral.ai → Experiment plan → API Keys) and add `MISTRAL_API_KEY`. When every Gemini model is out of free quota, the site switches to Mistral automatically. Set `AI_ORDER=mistral,gemini` to use Mistral first. Optional: `MISTRAL_MODEL` (default `mistral-large-latest`).
+
 Optional paid alternative: set `ANTHROPIC_API_KEY` instead of `GEMINI_API_KEY` (and leave `TAVILY_API_KEY` unset to use Claude's built-in web search).
 
 ### Run locally

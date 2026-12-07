@@ -298,7 +298,7 @@ async function run(){
   last.id=String(Date.now());last.dg=O.diagnose(pack,last.sources,c);render();await saveRun();
   setStep(3);say('Writing design alternatives for each major finding…');
   const major=last.dg.priorities.slice(0,8).map(f=>({id:f.id,rule:f.rule,type:f.type,status:f.status,confidence:f.confidence,options:f.options,title:f.title,statement:f.statement,framework:f.fw,scope:f.scope,evidence:f.ev.slice(0,4).map(id=>pack.register.find(e=>e.id===id)?.statement).filter(Boolean)}));
-  try{last.recs=major.length?(await api('recommend',{ctx:c,findings:major})).recommendations:[]}catch(e){last.recErr=e.message||String(e)}
+  try{if(major.length){const rr=await api('recommend',{ctx:c,findings:major});last.recs=rr.recommendations;last.recEngine=rr.engine||''}else last.recs=[]}catch(e){last.recErr=e.message||String(e)}
   render();setStep(4);say('Done. Results below.');
   await saveRun();
   $('#res').scrollIntoView?.({behavior:'smooth'});
@@ -348,7 +348,7 @@ function render(){const L=last;if(!L)return;const{c,pack,dg}=L;const R=$('#res')
  <div class="verd"><div class="vo"><span class="muted">Overall operating model</span><b>${pill(dg.overall.verdict==='Partial fit'?'Gap':dg.overall.verdict==='Insufficient evidence'?'Evidence needed':dg.overall.verdict).replace(/>[^<]*</,'>'+esc(dg.overall.verdict)+'<')}</b><span>${esc(dg.overall.text)}</span></div>${['A','B','C'].map(k=>{const v=dg.verdicts[k];return `<div class="vc"><span class="muted">Framework ${k} · ${esc(v.framework)}</span><b>${esc(v.category)}</b><span>${esc(v.detail)}</span><span>${pill(v.fit==='Insufficient evidence'?'Evidence needed':v.fit).replace(/>[^<]*</,'>'+esc(v.fit)+'<')} ${cf(v.confidence)}</span></div>`}).join('')}</div>
  <div class="acts"><button type="button" class="btn primary" id="pdf1">Download PDF report</button><span id="pdfMsg1" aria-live="polite"></span></div>
  ${ctxRows.length?`<div class="scroll" style="margin-top:18px"><table class="t"><tbody>${ctxRows.map(([k,v])=>`<tr><th style="width:12rem">${k}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>`:''}
- <p class="muted" style="font-size:14px">Evidence period: ${esc(pack.as_of||'not stated')} · ${L.sources.length} sources · ${pack.register.length} register entries · Run ${esc(L.when)}${L.cut?' · long documents: most relevant pages selected ('+L.sources.filter(s=>s.picked).map(s=>s.id+' '+s.picked.kept+' of '+s.picked.total).join(', ')+')':''}. Context modifiers: ${dg.compliance?'regulated / safety-critical sector':'not regulated'}${dg.service?', service firm':''}.</p>
+ <p class="muted" style="font-size:14px">Evidence period: ${esc(pack.as_of||'not stated')} · ${L.sources.length} sources · ${pack.register.length} register entries · Run ${esc(L.when)}${L.cut?' · long documents: most relevant pages selected ('+L.sources.filter(s=>s.picked).map(s=>s.id+' '+s.picked.kept+' of '+s.picked.total).join(', ')+')':''}. Context modifiers: ${dg.compliance?'regulated / safety-critical sector':'not regulated'}${dg.service?', service firm':''}.${pack.engine?' Evidence extracted by '+esc(pack.engine)+'.':''}${L.recEngine?' Alternatives written by '+esc(L.recEngine)+'.':''}</p>
  ${pack.audit?`<div class="banner">Source check: ${pack.audit.kept} entries kept${pack.audit.rejected?`, <strong>${pack.audit.rejected} rejected</strong> for not citing a supplied source`:''}${pack.audit.paraphrased?`, ${pack.audit.paraphrased} not found verbatim (tagged Inference)`:''}${pack.audit.cleared.length?`. Ratings removed for lack of valid evidence: ${esc(pack.audit.cleared.join(', '))}`:''}.</div>`:''}</div></section>`;
  const byTier=[1,2,3,4].map(t=>[t,L.sources.filter(s=>(dg.tiers[s.id]||3)===t).length]);const byCls=Object.keys(CLS).map(k=>[CLS[k],pack.register.filter(e=>e.classification===k).length]);const mx=Math.max(1,...byCls.map(x=>x[1]));
  h+=`<section class="band sec" id="s2"><div class="wrap"><h2>2 · Evidence coverage and source quality</h2><p class="cap">Each tile is an indicator, coloured by confidence. High: two or more independent sources, at least one Tier 1 or 3. Medium: one credible source, or consistent company claims. Low: inference or Tier 4 only. Missing evidence is Insufficient evidence, never Low.</p>
@@ -421,7 +421,7 @@ const HDB={db:null,
  async del(id){if(this.db)return this.tx('readwrite',s=>s.delete(id));const a=(await this.all()).filter(x=>x.id!==id);localStorage.setItem('oma-history',JSON.stringify(a))},
  async clear(){if(this.db)return this.tx('readwrite',s=>s.clear());localStorage.removeItem('oma-history')}};
 let HIST=[];
-const runData=L=>({id:L.id,c:L.c,pack:L.pack,sources:L.sources,recs:L.recs,recErr:L.recErr||'',cut:L.cut,when:L.when});
+const runData=L=>({id:L.id,c:L.c,pack:L.pack,sources:L.sources,recs:L.recs,recErr:L.recErr||'',recEngine:L.recEngine||'',cut:L.cut,when:L.when});
 async function saveRun(){if(!last)return;if(!last.id)last.id=String(Date.now());const dg=last.dg;
  const rec={id:last.id,savedAt:Date.now(),org:last.c.org,ind:last.c.ind,when:last.when,overall:dg.overall.verdict,A:dg.verdicts.A.category,B:dg.verdicts.B.category,C:dg.verdicts.C.category,counts:dg.counts,sources:last.sources.length,data:runData(last)};
  try{await HDB.put(rec)}catch(e){say(e.message||'Could not save to history.')}await renderHistory()}
