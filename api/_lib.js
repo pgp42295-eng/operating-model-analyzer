@@ -47,45 +47,91 @@ export async function callClaude({ system, prompt, tools, max_tokens = 8000 }) {
 // Free path: Google Gemini API free tier (GEMINI_API_KEY). Paid alternative: Anthropic (ANTHROPIC_API_KEY).
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
 export async function callLLM({ system, prompt, max_tokens = 8000 }) {
-  if (process.env.GEMINI_API_KEY) {
-    // Try the main model, then lighter fallbacks; retry each on overload (503/500) with backoff.
-    const models = [...new Set([GEMINI_MODEL, ...(process.env.GEMINI_FALLBACKS || 'gemini-flash-lite-latest').split(',').map(x => x.trim()).filter(Boolean)])];
-    const sleep = ms => new Promise(r => setTimeout(r, ms));
-    let lastErr = null;
-    for (const model of models) {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-        let r;
-        try {
-          r = await fetch(url, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: system }] },
-              contents: [{ role: 'user', parts: [{ text: prompt }] }],
-              generationConfig: { temperature: 0.2, maxOutputTokens: Math.max(max_tokens, 8192), responseMimeType: 'application/json' }
-            })
-          });
-        } catch (e) { lastErr = e; await sleep(2000 * (attempt + 1)); continue; }
-        if (r.ok) {
-          const j = await r.json();
-          const parts = j.candidates?.[0]?.content?.parts || [];
-          const text = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
-          if (text) return text;
-          lastErr = new Error('Gemini returned no text' + (j.candidates?.[0]?.finishReason ? ' (' + j.candidates[0].finishReason + ')' : '') + '.');
-          break; // try next model
-        }
-        const t = await r.text();
-        if (r.status === 503 || r.status === 500 || r.status === 502) { lastErr = Object.assign(new Error('Gemini is overloaded right now (' + r.status + '). Please try again in a minute.'), { status: 503 }); await sleep(2500 * (attempt + 1)); continue; }
-        if (r.status === 429) { lastErr = Object.assign(new Error('Gemini free-tier limit reached. Wait a minute (or until the daily reset) and try again.'), { status: 429 }); break; } // next model has its own quota
-        if (r.status === 404 || r.status === 400 && /model/i.test(t)) { lastErr = Object.assign(new Error(`Gemini model "${model}" not available: ${t.slice(0, 200)}`), { status: 502 }); break; }
-        throw Object.assign(new Error(`Gemini API ${r.status}: ${t.slice(0, 400)}`), { status: 502 });
-      }
-    }
-    throw lastErr || new Error('Gemini request failed.');
-  }
+  if (process.env.GEMINI_API_KEY) return callGemini({ system, prompt, max_tokens });
   const r = await callClaude({ system, prompt, max_tokens });
   return textOf(r.content);
+}
+
+// ---------- Gemini with free-tier resilience ----------
+// Each model has its own free quota (requests per minute, input tokens per minute, requests per day).
+// So: try the configured model, then every other text "flash" model the key can use; wait and retry once
+// on a short per-minute limit; skip models whose daily quota is spent; report clearly what was hit.
+const GBASE = 'https://generativelanguage.googleapis.com/v1beta';
+let modelCache = { at: 0, list: [] };
+async function discoverModels(key) {
+  if (Date.now() - modelCache.at < 10 * 60 * 1000 && modelCache.list.length) return modelCache.list;
+  try {
+    const r = await fetch(`${GBASE}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } });
+    if (!r.ok) return [];
+    const j = await r.json();
+    const ver = n => { const m = n.match(/(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
+    const list = (j.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => String(m.name || '').replace(/^models\//, ''))
+      .filter(n => /flash/i.test(n) && !/image|tts|audio|live|embed|vision|thinking|native|computer|robotics|lyria|veo|imagen|8b/i.test(n))
+      .sort((a, b) => (/latest/.test(b) - /latest/.test(a)) || (/preview|exp/.test(a) - /preview|exp/.test(b)) || (ver(b) - ver(a)) || (/lite/.test(a) - /lite/.test(b)));
+    modelCache = { at: Date.now(), list };
+    return list;
+  } catch { return []; }
+}
+function quotaInfo(bodyText) {
+  let j = null; try { j = JSON.parse(bodyText); } catch { }
+  const det = j?.error?.details || [];
+  const ids = det.flatMap(d => (d.violations || []).map(v => String(v.quotaId || v.quotaMetric || ''))).join(' ');
+  const retry = det.map(d => d.retryDelay).find(Boolean);
+  const secs = retry ? parseFloat(String(retry)) : null;
+  const daily = /PerDay|per_day|Daily/i.test(ids) || /per day/i.test(j?.error?.message || '');
+  return { daily, secs, ids };
+}
+async function callGemini({ system, prompt, max_tokens }) {
+  const key = process.env.GEMINI_API_KEY;
+  const start = Date.now(), BUDGET_MS = 230000;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const primary = [GEMINI_MODEL, ...(process.env.GEMINI_FALLBACKS || 'gemini-flash-lite-latest').split(',').map(x => x.trim()).filter(Boolean)];
+  const models = [...new Set([...primary, ...(await discoverModels(key))])].slice(0, 8);
+  const hit = { daily: [], minute: [], busy: [], missing: [] };
+  let waited = false;
+  for (const model of models) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (Date.now() - start > BUDGET_MS) break;
+      let r;
+      try {
+        r = await fetch(`${GBASE}/models/${encodeURIComponent(model)}:generateContent`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: system }] },
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.2, maxOutputTokens: Math.max(max_tokens, 8192), responseMimeType: 'application/json' }
+          })
+        });
+      } catch { await sleep(2000); continue; }
+      if (r.ok) {
+        const j = await r.json();
+        const parts = j.candidates?.[0]?.content?.parts || [];
+        const text = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
+        if (text) return text;
+        hit.busy.push(model); break;
+      }
+      const t = await r.text();
+      if (r.status === 429) {
+        const q = quotaInfo(t);
+        if (q.daily) { hit.daily.push(model); break; }
+        const wait = q.secs ?? 30;
+        if (!waited && wait <= 50 && Date.now() - start + wait * 1000 < BUDGET_MS) { waited = true; await sleep((wait + 1) * 1000); continue; }
+        hit.minute.push(model); break;
+      }
+      if (r.status >= 500) { if (attempt < 2) { await sleep(2500 * (attempt + 1)); continue; } hit.busy.push(model); break; }
+      if (r.status === 404 || r.status === 400 && /model|not found|not supported/i.test(t)) { hit.missing.push(model); break; }
+      throw Object.assign(new Error(`Gemini API ${r.status}: ${t.slice(0, 300)}`), { status: 502 });
+    }
+  }
+  const parts = [];
+  if (hit.daily.length) parts.push(`daily free quota used up on ${hit.daily.length} model${hit.daily.length > 1 ? 's' : ''} (resets at midnight US Pacific time, 1:30 pm IST)`);
+  if (hit.minute.length) parts.push(`per-minute limit on ${hit.minute.length} model${hit.minute.length > 1 ? 's' : ''} (wait 1–2 minutes)`);
+  if (hit.busy.length) parts.push(`${hit.busy.length} model${hit.busy.length > 1 ? 's' : ''} overloaded`);
+  const msg = parts.length ? `Gemini free tier: ${parts.join('; ')}. Try again later, use fewer or shorter documents, or enable billing on the Gemini key (a few rupees per run).` : 'Gemini request failed. Please try again.';
+  throw Object.assign(new Error(msg), { status: hit.daily.length || hit.minute.length ? 429 : 503 });
 }
 
 // ---------- free web research: Tavily search API ----------
